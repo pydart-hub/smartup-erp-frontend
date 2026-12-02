@@ -2,8 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { Clock, X, Check, Sparkles, RotateCcw } from "lucide-react";
+import { Clock, ChevronDown, ChevronUp } from "lucide-react";
 
 export interface TimePreset {
   label: string;
@@ -11,7 +10,7 @@ export interface TimePreset {
 }
 
 export interface InteractiveTimePickerProps {
-  value: string; // "HH:mm" (e.g. "17:00")
+  value: string; // "HH:mm" (e.g. "17:00") or ""
   onChange: (val: string) => void;
   size?: "sm" | "md";
   className?: string;
@@ -19,527 +18,771 @@ export interface InteractiveTimePickerProps {
   disabled?: boolean;
 }
 
-const DEFAULT_PRESETS: TimePreset[] = [
-  { label: "05:00 PM", value: "17:00" },
-  { label: "05:30 PM", value: "17:30" },
-  { label: "06:00 PM", value: "18:00" },
-  { label: "09:00 PM", value: "21:00" },
-  { label: "09:30 PM", value: "21:30" },
-];
+interface ParsedTime12 {
+  hour: string;
+  minute: string;
+  period: "AM" | "PM";
+}
 
-const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const MINUTES_5 = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+function parse24To12(value: string): ParsedTime12 {
+  if (value && value.includes(":")) {
+    const [hStr, mStr] = value.split(":");
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    if (!isNaN(h) && h >= 0 && h <= 23) {
+      const period: "AM" | "PM" = h >= 12 ? "PM" : "AM";
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      const min = isNaN(m) ? 0 : Math.max(0, Math.min(59, m));
+      return {
+        hour: h12.toString().padStart(2, "0"),
+        minute: min.toString().padStart(2, "0"),
+        period,
+      };
+    }
+  }
+  return { hour: "", minute: "", period: "PM" };
+}
+
+function to24HourString(h12: number, min: number, period: "AM" | "PM"): string {
+  let h24 = h12 % 12;
+  if (period === "PM") h24 += 12;
+  const clampedMin = Math.max(0, Math.min(59, min));
+  return `${h24.toString().padStart(2, "0")}:${clampedMin.toString().padStart(2, "0")}`;
+}
+
+function parseFlexibleTimePaste(
+  text: string,
+  fallbackPeriod: "AM" | "PM"
+): ParsedTime12 | null {
+  const match = text.trim().match(/^(\d{1,2})\s*:?\s*(\d{2})?\s*(am|pm)?$/i);
+  if (!match) return null;
+
+  let h = parseInt(match[1], 10);
+  const m = match[2] ? parseInt(match[2], 10) : 0;
+  const explicitPeriod = match[3]?.toUpperCase() as "AM" | "PM" | undefined;
+
+  if (isNaN(h) || isNaN(m) || m > 59) return null;
+
+  let period: "AM" | "PM" = explicitPeriod ?? fallbackPeriod;
+  if (!explicitPeriod) {
+    if (h === 0) {
+      h = 12;
+      period = "AM";
+    } else if (h >= 13 && h <= 23) {
+      h -= 12;
+      period = "PM";
+    } else if (h > 23) {
+      return null;
+    }
+  } else {
+    if (h === 0) h = 12;
+    if (h > 12) return null;
+  }
+
+  return {
+    hour: h.toString().padStart(2, "0"),
+    minute: m.toString().padStart(2, "0"),
+    period,
+  };
+}
 
 export function InteractiveTimePicker({
   value,
   onChange,
   size = "sm",
   className = "",
-  presets = DEFAULT_PRESETS,
   disabled = false,
 }: InteractiveTimePickerProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [viewMode, setViewMode] = useState<"hours" | "minutes">("hours");
+  const initial = parse24To12(value);
 
-  const modalRef = useRef<HTMLDivElement>(null);
-  const dialRef = useRef<HTMLDivElement>(null);
+  const [hourDraft, setHourDraft] = useState(initial.hour);
+  const [minDraft, setMinDraft] = useState(initial.minute);
+  const [period, setPeriod] = useState<"AM" | "PM">(initial.period);
+  const [hasFocus, setHasFocus] = useState(false);
+
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 0,
+  });
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const hourRef = useRef<HTMLInputElement>(null);
+  const minRef = useRef<HTMLInputElement>(null);
+  const periodRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  // Ref-backed values prevent stale closures when .focus() triggers onBlur synchronously
+  const latestHourRef = useRef(initial.hour);
+  const latestMinRef = useRef(initial.minute);
+  const latestPeriodRef = useRef<"AM" | "PM">(initial.period);
+
+  // Tracks whether the next typed digit replaces the segment's current value
+  const freshHourRef = useRef(true);
+  const freshMinRef = useRef(true);
+
+  const updateHour = useCallback((next: string) => {
+    latestHourRef.current = next;
+    setHourDraft(next);
+  }, []);
+
+  const updateMin = useCallback((next: string) => {
+    latestMinRef.current = next;
+    setMinDraft(next);
+  }, []);
+
+  const updatePeriod = useCallback((next: "AM" | "PM") => {
+    latestPeriodRef.current = next;
+    setPeriod(next);
+  }, []);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Parse incoming 24-hr value ("HH:mm") into 12-hr parts
-  let currentHour12 = 5;
-  let currentMinute = 0;
-  let currentPeriod: "AM" | "PM" = "PM";
-
-  if (value && value.includes(":")) {
-    const [hStr, mStr] = value.split(":");
-    const h = parseInt(hStr, 10);
-    const m = parseInt(mStr, 10);
-    if (!isNaN(h)) {
-      currentPeriod = h >= 12 ? "PM" : "AM";
-      currentHour12 = h % 12 === 0 ? 12 : h % 12;
-      currentMinute = isNaN(m) ? 0 : m;
-    }
-  }
-
-  const [selectedHour, setSelectedHour] = useState(currentHour12);
-  const [selectedMinute, setSelectedMinute] = useState(currentMinute);
-  const [selectedPeriod, setSelectedPeriod] = useState<"AM" | "PM">(currentPeriod);
-
-  // Sync state when external value changes
+  // Sync local drafts when external value changes and neither input is actively focused
   useEffect(() => {
-    if (value && value.includes(":")) {
-      const [hStr, mStr] = value.split(":");
-      const h = parseInt(hStr, 10);
-      const m = parseInt(mStr, 10);
-      if (!isNaN(h)) {
-        setSelectedPeriod(h >= 12 ? "PM" : "AM");
-        setSelectedHour(h % 12 === 0 ? 12 : h % 12);
-        setSelectedMinute(isNaN(m) ? 0 : m);
-      }
-    }
-  }, [value]);
+    const active = document.activeElement;
+    if (active === hourRef.current || active === minRef.current) return;
+    const next = parse24To12(value);
+    updateHour(next.hour);
+    updateMin(next.minute);
+    updatePeriod(next.period);
+  }, [value, updateHour, updateMin, updatePeriod]);
 
-  // Convert 12-hour selection to 24-hour "HH:mm" string and fire onChange
-  const emitChange = useCallback(
-    (h12: number, min: number, period: "AM" | "PM") => {
-      let h24 = h12 % 12;
-      if (period === "PM") h24 += 12;
-      const formatted = `${h24.toString().padStart(2, "0")}:${min.toString().padStart(2, "0")}`;
-      onChange(formatted);
+  const commitTime = useCallback(
+    (hStr: string, mStr: string, p: "AM" | "PM") => {
+      if (!hStr && !mStr) {
+        onChange("");
+        return;
+      }
+      const hNum = parseInt(hStr, 10);
+      if (isNaN(hNum) || hNum < 1 || hNum > 12) return;
+      const mNum = mStr ? Math.max(0, Math.min(59, parseInt(mStr, 10) || 0)) : 0;
+      onChange(to24HourString(hNum, mNum, p));
     },
     [onChange]
   );
 
-  // When hour is selected: update and auto-transition to minutes!
-  const handleSelectHour = (h: number) => {
-    setSelectedHour(h);
-    emitChange(h, selectedMinute, selectedPeriod);
-    setTimeout(() => {
-      setViewMode("minutes");
-    }, 220);
+  const stepHour = useCallback(
+    (delta: 1 | -1) => {
+      const current = parseInt(latestHourRef.current, 10) || 12;
+      const next =
+        delta === 1
+          ? current >= 12
+            ? 1
+            : current + 1
+          : current <= 1
+          ? 12
+          : current - 1;
+      const padded = next.toString().padStart(2, "0");
+      const nextMin = latestMinRef.current || "00";
+      updateHour(padded);
+      if (!latestMinRef.current) updateMin(nextMin);
+      freshHourRef.current = true;
+      commitTime(padded, nextMin, latestPeriodRef.current);
+    },
+    [commitTime, updateHour, updateMin]
+  );
+
+  const stepMinute = useCallback(
+    (delta: number) => {
+      const current = parseInt(latestMinRef.current, 10) || 0;
+      const next = (current + delta + 60) % 60;
+      const padded = next.toString().padStart(2, "0");
+      const nextHour = latestHourRef.current || "12";
+      updateMin(padded);
+      if (!latestHourRef.current) updateHour(nextHour);
+      freshMinRef.current = true;
+      commitTime(nextHour, padded, latestPeriodRef.current);
+    },
+    [commitTime, updateHour, updateMin]
+  );
+
+  const processHourDigit = useCallback(
+    (digit: string) => {
+      const d = parseInt(digit, 10);
+      if (isNaN(d)) return;
+
+      const curMin = latestMinRef.current;
+      const curPeriod = latestPeriodRef.current;
+
+      if (freshHourRef.current) {
+        if (d >= 2 && d <= 9) {
+          const padded = `0${d}`;
+          const nextMin = curMin || "00";
+          updateHour(padded);
+          if (!curMin) updateMin(nextMin);
+          freshHourRef.current = true;
+          commitTime(padded, nextMin, curPeriod);
+          freshMinRef.current = true;
+          minRef.current?.focus();
+          minRef.current?.select();
+        } else {
+          // 0 or 1: wait for a possible second digit
+          updateHour(digit);
+          freshHourRef.current = false;
+        }
+        return;
+      }
+
+      // Second digit of hour
+      const curHour = latestHourRef.current;
+      let hNum = parseInt(`${curHour}${digit}`, 10);
+      let nextPeriod = curPeriod;
+
+      if (hNum === 0) {
+        hNum = 12;
+      } else if (hNum >= 13 && hNum <= 23) {
+        hNum -= 12;
+        nextPeriod = "PM";
+        updatePeriod(nextPeriod);
+      } else if (hNum > 23) {
+        hNum = 12;
+      }
+
+      const padded = hNum.toString().padStart(2, "0");
+      const nextMin = curMin || "00";
+      updateHour(padded);
+      if (!curMin) updateMin(nextMin);
+      freshHourRef.current = true;
+      commitTime(padded, nextMin, nextPeriod);
+      freshMinRef.current = true;
+      minRef.current?.focus();
+      minRef.current?.select();
+    },
+    [commitTime, updateHour, updateMin, updatePeriod]
+  );
+
+  const processMinDigit = useCallback(
+    (digit: string) => {
+      const d = parseInt(digit, 10);
+      if (isNaN(d)) return;
+
+      const curHour = latestHourRef.current;
+      const curPeriod = latestPeriodRef.current;
+
+      if (freshMinRef.current) {
+        if (d >= 6 && d <= 9) {
+          const padded = `0${d}`;
+          const nextHour = curHour || "12";
+          updateMin(padded);
+          if (!curHour) updateHour(nextHour);
+          freshMinRef.current = true;
+          commitTime(nextHour, padded, curPeriod);
+          periodRef.current?.focus();
+        } else {
+          // 0-5: wait for second digit
+          updateMin(digit);
+          freshMinRef.current = false;
+        }
+        return;
+      }
+
+      // Second digit of minute
+      const curMin = latestMinRef.current;
+      const combined = Math.min(59, parseInt(`${curMin}${digit}`, 10));
+      const padded = combined.toString().padStart(2, "0");
+      const nextHour = curHour || "12";
+      updateMin(padded);
+      if (!curHour) updateHour(nextHour);
+      freshMinRef.current = true;
+      commitTime(nextHour, padded, curPeriod);
+      periodRef.current?.focus();
+    },
+    [commitTime, updateHour, updateMin]
+  );
+
+  // Fallback for mobile / IME keyboards where e.key may be "Unidentified"
+  const handleHourChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputData = (e.nativeEvent as InputEvent).data;
+    if (inputData && /^\d+$/.test(inputData)) {
+      for (const ch of inputData) {
+        processHourDigit(ch);
+      }
+      return;
+    }
+    const raw = e.target.value.replace(/\D/g, "");
+    if (raw === "") {
+      updateHour("");
+      freshHourRef.current = true;
+      if (!latestMinRef.current) onChange("");
+      return;
+    }
+    processHourDigit(raw.slice(-1));
   };
 
-  const handleSelectMinute = (m: number) => {
-    setSelectedMinute(m);
-    emitChange(selectedHour, m, selectedPeriod);
+  const handleMinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputData = (e.nativeEvent as InputEvent).data;
+    if (inputData && /^\d+$/.test(inputData)) {
+      for (const ch of inputData) {
+        processMinDigit(ch);
+      }
+      return;
+    }
+    const raw = e.target.value.replace(/\D/g, "");
+    if (raw === "") {
+      updateMin("");
+      freshMinRef.current = true;
+      if (!latestHourRef.current) onChange("");
+      return;
+    }
+    processMinDigit(raw.slice(-1));
+  };
+
+  const handleHourBlur = () => {
+    setHasFocus(false);
+    freshHourRef.current = true;
+
+    const curHour = latestHourRef.current;
+    const curMin = latestMinRef.current;
+    const curPeriod = latestPeriodRef.current;
+
+    if (!curHour) {
+      if (curMin) {
+        const fallback = parse24To12(value).hour || "12";
+        updateHour(fallback);
+        commitTime(fallback, curMin, curPeriod);
+      }
+      return;
+    }
+
+    if (curHour.length === 2) {
+      const hNum = parseInt(curHour, 10);
+      if (hNum >= 1 && hNum <= 12) return;
+    }
+
+    let hNum = parseInt(curHour, 10);
+    if (isNaN(hNum) || hNum < 1) hNum = 12;
+    if (hNum > 12) hNum = 12;
+    const padded = hNum.toString().padStart(2, "0");
+    const nextMin = curMin ? curMin.padStart(2, "0") : "00";
+    updateHour(padded);
+    if (!curMin) updateMin(nextMin);
+    commitTime(padded, nextMin, curPeriod);
+  };
+
+  const handleMinBlur = () => {
+    setHasFocus(false);
+    freshMinRef.current = true;
+
+    const curHour = latestHourRef.current;
+    const curMin = latestMinRef.current;
+    const curPeriod = latestPeriodRef.current;
+
+    if (!curMin) {
+      if (curHour) {
+        updateMin("00");
+        commitTime(curHour, "00", curPeriod);
+      }
+      return;
+    }
+
+    if (curMin.length === 2) {
+      const mNum = parseInt(curMin, 10);
+      if (mNum >= 0 && mNum <= 59) return;
+    }
+
+    const mNum = Math.min(59, Math.max(0, parseInt(curMin, 10) || 0));
+    const padded = mNum.toString().padStart(2, "0");
+    updateMin(padded);
+    if (curHour) commitTime(curHour, padded, curPeriod);
+  };
+
+  const setPeriodAndCommit = (nextP: "AM" | "PM") => {
+    updatePeriod(nextP);
+    if (latestHourRef.current) {
+      commitTime(latestHourRef.current, latestMinRef.current || "00", nextP);
+    }
   };
 
   const handleTogglePeriod = () => {
-    const nextP = selectedPeriod === "AM" ? "PM" : "AM";
-    setSelectedPeriod(nextP);
-    emitChange(selectedHour, selectedMinute, nextP);
-  };
-
-  const handleSelectPreset = (presetValue: string) => {
-    onChange(presetValue);
-    if (presetValue && presetValue.includes(":")) {
-      const [hStr, mStr] = presetValue.split(":");
-      const h = parseInt(hStr, 10);
-      const m = parseInt(mStr, 10);
-      if (!isNaN(h)) {
-        const p = h >= 12 ? "PM" : "AM";
-        const h12 = h % 12 === 0 ? 12 : h % 12;
-        setSelectedPeriod(p);
-        setSelectedHour(h12);
-        setSelectedMinute(isNaN(m) ? 0 : m);
-      }
-    }
-  };
-
-  const openPicker = () => {
     if (disabled) return;
-    setViewMode("hours");
-    setIsOpen(true);
+    setPeriodAndCommit(latestPeriodRef.current === "AM" ? "PM" : "AM");
   };
 
-  // Close when pressing Escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  const handleHourKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-  const displayHour = selectedHour.toString().padStart(2, "0");
-  const displayMinute = selectedMinute.toString().padStart(2, "0");
-  const displayPeriod = selectedPeriod;
-
-  // Geometry for Clock Face
-  const dialDiameter = 220;
-  const center = dialDiameter / 2;
-  const radius = 82;
-
-  // Clock Hand angle calculation
-  const handAngleDeg =
-    viewMode === "hours"
-      ? (selectedHour % 12) * 30 - 90
-      : (selectedMinute % 60) * 6 - 90;
-
-  const handRad = (handAngleDeg * Math.PI) / 180;
-  const handX = center + radius * Math.cos(handRad);
-  const handY = center + radius * Math.sin(handRad);
-
-  // Click on the dial face directly to calculate angle
-  const handleDialClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dialRef.current) return;
-    const rect = dialRef.current.getBoundingClientRect();
-    const clickX = e.clientX - rect.left - center;
-    const clickY = e.clientY - rect.top - center;
-
-    let deg = (Math.atan2(clickY, clickX) * 180) / Math.PI + 90;
-    if (deg < 0) deg += 360;
-
-    if (viewMode === "hours") {
-      let h = Math.round(deg / 30);
-      if (h === 0) h = 12;
-      handleSelectHour(h);
-    } else {
-      let m = Math.round(deg / 6);
-      if (m === 60) m = 0;
-      handleSelectMinute(m);
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      processHourDigit(e.key);
+      return;
+    }
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      updateHour("");
+      freshHourRef.current = true;
+      if (!latestMinRef.current) onChange("");
+      return;
+    }
+    if (e.key === "a" || e.key === "A") {
+      e.preventDefault();
+      setPeriodAndCommit("AM");
+      return;
+    }
+    if (e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      setPeriodAndCommit("PM");
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      stepHour(e.key === "ArrowUp" ? 1 : -1);
+      return;
+    }
+    if (e.key === "ArrowRight" || e.key === ":") {
+      e.preventDefault();
+      freshMinRef.current = true;
+      minRef.current?.focus();
+      minRef.current?.select();
     }
   };
+
+  const handleMinKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      processMinDigit(e.key);
+      return;
+    }
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      if (latestMinRef.current === "") {
+        freshHourRef.current = true;
+        hourRef.current?.focus();
+        hourRef.current?.select();
+      } else {
+        updateMin("");
+        freshMinRef.current = true;
+        if (!latestHourRef.current) onChange("");
+      }
+      return;
+    }
+    if (e.key === "a" || e.key === "A") {
+      e.preventDefault();
+      setPeriodAndCommit("AM");
+      return;
+    }
+    if (e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      setPeriodAndCommit("PM");
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const step = e.shiftKey ? 5 : 1;
+      stepMinute(e.key === "ArrowUp" ? step : -step);
+      return;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      freshHourRef.current = true;
+      hourRef.current?.focus();
+      hourRef.current?.select();
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      periodRef.current?.focus();
+    }
+  };
+
+  const handlePeriodKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === "a" || e.key === "A") {
+      e.preventDefault();
+      setPeriodAndCommit("AM");
+    } else if (e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      setPeriodAndCommit("PM");
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      handleTogglePeriod();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      freshMinRef.current = true;
+      minRef.current?.focus();
+      minRef.current?.select();
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData("text");
+    const result = parseFlexibleTimePaste(pasted, latestPeriodRef.current);
+    if (!result) return;
+    e.preventDefault();
+    updateHour(result.hour);
+    updateMin(result.minute);
+    updatePeriod(result.period);
+    freshHourRef.current = true;
+    freshMinRef.current = true;
+    commitTime(result.hour, result.minute, result.period);
+  };
+
+  const toggleDropdown = () => {
+    if (disabled) return;
+    if (!dropdownOpen && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const dropdownWidth = 216;
+      const estimatedHeight = 132;
+      const left = Math.min(
+        rect.left,
+        window.innerWidth - dropdownWidth - 12
+      );
+      const openUpward =
+        rect.bottom + 6 + estimatedHeight > window.innerHeight &&
+        rect.top - 6 - estimatedHeight > 8;
+      setPopoverPos({
+        top: openUpward ? rect.top - estimatedHeight - 6 : rect.bottom + 6,
+        left: Math.max(12, left),
+      });
+    }
+    setDropdownOpen((prev) => !prev);
+  };
+
+  // Close dropdown on outside click or Escape
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        containerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setDropdownOpen(false);
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [dropdownOpen]);
+
+  const isMd = size === "md";
+  const spinnerHour = hourDraft ? parseInt(hourDraft, 10) : "--";
+  const spinnerMin = minDraft ? minDraft.padStart(2, "0") : "--";
 
   return (
-    <div className="relative inline-block">
-      {/* Trigger Button */}
+    <div
+      ref={containerRef}
+      className={`inline-flex items-center border transition-all bg-surface ${
+        isMd
+          ? "h-9 px-2 gap-1 rounded-[10px] text-xs sm:text-sm"
+          : "h-7 px-1 gap-0.5 rounded-[6px] text-[11px]"
+      } ${
+        hasFocus || dropdownOpen
+          ? "border-primary ring-1 ring-primary/30"
+          : "border-border-input hover:border-primary/50"
+      } ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${className}`}
+    >
+      <Clock
+        className={`${
+          isMd ? "h-3.5 w-3.5 mr-0.5" : "h-3 w-3 mr-0.5"
+        } text-primary flex-shrink-0`}
+      />
+
+      {/* Hour Input */}
+      <input
+        ref={hourRef}
+        type="text"
+        inputMode="numeric"
+        disabled={disabled}
+        value={hourDraft}
+        placeholder="--"
+        aria-label="Hour"
+        onFocus={(e) => {
+          setHasFocus(true);
+          freshHourRef.current = true;
+          e.currentTarget.select();
+        }}
+        onMouseUp={(e) => {
+          e.preventDefault();
+          freshHourRef.current = true;
+          e.currentTarget.select();
+        }}
+        onBlur={handleHourBlur}
+        onChange={handleHourChange}
+        onKeyDown={handleHourKeyDown}
+        onPaste={handlePaste}
+        className={`${
+          isMd ? "w-6 text-xs sm:text-sm" : "w-[18px] text-[11px]"
+        } bg-transparent text-center font-bold text-text-primary placeholder:text-text-tertiary focus:outline-none focus:bg-primary/10 rounded tabular-nums`}
+      />
+
+      <span className="text-text-tertiary font-bold select-none leading-none">
+        :
+      </span>
+
+      {/* Minute Input */}
+      <input
+        ref={minRef}
+        type="text"
+        inputMode="numeric"
+        disabled={disabled}
+        value={minDraft}
+        placeholder="--"
+        aria-label="Minute"
+        onFocus={(e) => {
+          setHasFocus(true);
+          freshMinRef.current = true;
+          e.currentTarget.select();
+        }}
+        onMouseUp={(e) => {
+          e.preventDefault();
+          freshMinRef.current = true;
+          e.currentTarget.select();
+        }}
+        onBlur={handleMinBlur}
+        onChange={handleMinChange}
+        onKeyDown={handleMinKeyDown}
+        onPaste={handlePaste}
+        className={`${
+          isMd ? "w-6 text-xs sm:text-sm" : "w-[18px] text-[11px]"
+        } bg-transparent text-center font-bold text-text-primary placeholder:text-text-tertiary focus:outline-none focus:bg-primary/10 rounded tabular-nums`}
+      />
+
+      {/* AM / PM Toggle */}
+      <button
+        ref={periodRef}
+        type="button"
+        disabled={disabled}
+        onClick={handleTogglePeriod}
+        onKeyDown={handlePeriodKeyDown}
+        title="Click or press A/P to switch AM/PM"
+        className={`rounded font-bold transition-colors cursor-pointer select-none focus:outline-none focus:ring-1 focus:ring-primary/50 ${
+          isMd ? "px-1.5 py-0.5 text-[10px] ml-0.5" : "px-1 py-0 text-[9px] ml-0.5"
+        } ${
+          period === "PM"
+            ? "bg-primary/15 text-primary hover:bg-primary/25"
+            : "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 hover:bg-amber-200/70"
+        }`}
+      >
+        {period}
+      </button>
+
+      {/* Dropdown Trigger */}
       <button
         type="button"
         disabled={disabled}
-        onClick={openPicker}
-        className={`group inline-flex items-center gap-1.5 rounded-lg border font-semibold transition-all cursor-pointer select-none ${
-          size === "md"
-            ? "h-9 px-2.5 py-1 text-xs sm:text-sm rounded-[10px]"
-            : "h-7 px-1.5 py-0.5 text-[11px] rounded-[6px]"
-        } ${
-          isOpen
-            ? "bg-primary/10 border-primary text-primary shadow-2xs ring-1 ring-primary/30"
-            : "bg-surface border-border-input hover:border-primary/50 text-text-primary hover:bg-surface-muted"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${className}`}
-        title="Click to choose time from clock"
+        onClick={toggleDropdown}
+        title="Choose hour and minute"
+        aria-label="Open time chooser"
+        aria-expanded={dropdownOpen}
+        className={`flex items-center justify-center rounded text-text-tertiary hover:text-primary hover:bg-surface-muted transition-colors cursor-pointer ${
+          isMd ? "p-0.5 ml-0.5" : "p-0"
+        }`}
       >
-        <Clock
-          className={`${
-            size === "md" ? "h-3.5 w-3.5" : "h-3 w-3"
-          } text-primary group-hover:scale-110 transition-transform flex-shrink-0`}
-        />
-        <span className="font-bold tracking-tight">
-          {displayHour}:{displayMinute}
-        </span>
-        <span
-          className={`px-1 rounded font-bold transition-colors ${
-            size === "md" ? "text-[10px] py-0.5" : "text-[9px] py-0"
-          } ${
-            selectedPeriod === "PM"
-              ? "bg-primary/15 text-primary"
-              : "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400"
+        <ChevronDown
+          className={`${isMd ? "h-3.5 w-3.5" : "h-3 w-3"} transition-transform ${
+            dropdownOpen ? "rotate-180 text-primary" : ""
           }`}
-        >
-          {displayPeriod}
-        </span>
+        />
       </button>
 
-      {/* CENTERED MODAL DIALOG WITH BACKDROP BLUR */}
+      {/* Dropdown Time Stepper Popover */}
       {mounted &&
+        dropdownOpen &&
         createPortal(
-          <AnimatePresence>
-            {isOpen && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
-                aria-modal="true"
-                role="dialog"
-              >
-                {/* Backdrop Blur Overlay */}
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  onClick={() => setIsOpen(false)}
-                  className="fixed inset-0 bg-black/50 backdrop-blur-sm cursor-pointer"
-                />
-
-                {/* Centered Modal Card */}
-                <motion.div
-                  ref={modalRef}
-                  initial={{ opacity: 0, scale: 0.92, y: 12 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 12 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 28 }}
-                  className="relative z-10 w-full max-w-[310px] bg-surface border border-border-card rounded-2xl shadow-2xl p-4 flex flex-col gap-3 text-text-primary select-none max-h-[92vh] overflow-y-auto"
-                >
-                  {/* Modal Header */}
-                  <div className="flex items-center justify-between pb-2 border-b border-border-light">
-                    <span className="text-xs font-bold uppercase tracking-wider text-text-secondary flex items-center gap-1.5">
-                      <Clock className="h-4 w-4 text-primary" /> Select Time
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsOpen(false)}
-                      className="p-1 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-muted transition-colors cursor-pointer"
-                      title="Close"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {/* Header Display: Clickable Hour & Minute + AM/PM */}
-                  <div className="flex items-center justify-between px-3 py-1.5 bg-surface-muted/60 rounded-xl border border-border-light">
-                    <div className="flex items-center gap-1 text-2xl font-black">
-                      {/* Hour Segment */}
-                      <button
-                        type="button"
-                        onClick={() => setViewMode("hours")}
-                        className={`px-2.5 py-0.5 rounded-lg transition-all cursor-pointer ${
-                          viewMode === "hours"
-                            ? "bg-primary text-white shadow-xs font-black ring-2 ring-primary/30"
-                            : "text-text-secondary hover:text-primary hover:bg-surface font-bold"
-                        }`}
-                        title="Click to pick Hour"
-                      >
-                        {displayHour}
-                      </button>
-
-                      <span className="text-text-tertiary font-bold leading-none">:</span>
-
-                      {/* Minute Segment */}
-                      <button
-                        type="button"
-                        onClick={() => setViewMode("minutes")}
-                        className={`px-2.5 py-0.5 rounded-lg transition-all cursor-pointer ${
-                          viewMode === "minutes"
-                            ? "bg-primary text-white shadow-xs font-black ring-2 ring-primary/30"
-                            : "text-text-secondary hover:text-primary hover:bg-surface font-bold"
-                        }`}
-                        title="Click to pick Minute"
-                      >
-                        {displayMinute}
-                      </button>
-                    </div>
-
-                    {/* AM / PM Segmented Switch */}
-                    <div className="flex items-center p-0.5 bg-surface border border-border-input rounded-lg text-xs font-bold">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectedPeriod !== "AM") handleTogglePeriod();
-                        }}
-                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                          selectedPeriod === "AM"
-                            ? "bg-primary text-white shadow-2xs font-bold"
-                            : "text-text-tertiary hover:text-text-secondary"
-                        }`}
-                      >
-                        AM
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectedPeriod !== "PM") handleTogglePeriod();
-                        }}
-                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                          selectedPeriod === "PM"
-                            ? "bg-primary text-white shadow-2xs font-bold"
-                            : "text-text-tertiary hover:text-text-secondary"
-                        }`}
-                      >
-                        PM
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Mode Status Pill */}
-                  <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-text-tertiary px-1">
-                    <span className="flex items-center gap-1 text-primary">
-                      <Clock className="h-3 w-3" />
-                      {viewMode === "hours" ? "1. Pick Hour" : "2. Pick Minute"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode(viewMode === "hours" ? "minutes" : "hours")}
-                      className="text-text-tertiary hover:text-primary flex items-center gap-1 transition-colors cursor-pointer normal-case font-semibold text-xs"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      {viewMode === "hours" ? "Go to minutes" : "Back to hours"}
-                    </button>
-                  </div>
-
-                  {/* RADIAL CLOCK DIAL */}
-                  <div
-                    ref={dialRef}
-                    onClick={handleDialClick}
-                    style={{ width: `${dialDiameter}px`, height: `${dialDiameter}px` }}
-                    className="mx-auto rounded-full bg-surface-muted/40 border-2 border-border-light relative shadow-inner cursor-pointer select-none overflow-hidden my-1"
-                  >
-                    {/* SVG Clock Hand & Pivot */}
-                    <svg
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                      viewBox={`0 0 ${dialDiameter} ${dialDiameter}`}
-                    >
-                      <line
-                        x1={center}
-                        y1={center}
-                        x2={handX}
-                        y2={handY}
-                        stroke="currentColor"
-                        className="text-primary"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                      />
-                      <circle
-                        cx={center}
-                        cy={center}
-                        r="4.5"
-                        className="fill-primary"
-                      />
-                    </svg>
-
-                    {/* Clock Hand Thumb Circle */}
-                    <div
-                      style={{
-                        left: `${handX}px`,
-                        top: `${handY}px`,
-                        transform: "translate(-50%, -50%)",
-                      }}
-                      className="absolute w-7 h-7 rounded-full bg-primary text-white font-black text-xs shadow-md flex items-center justify-center pointer-events-none z-20"
-                    >
-                      {viewMode === "hours" ? selectedHour : displayMinute}
-                    </div>
-
-                    {/* Clock Dial Numbers */}
-                    <AnimatePresence mode="wait">
-                      {viewMode === "hours" ? (
-                        <motion.div
-                          key="hours-dial"
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.9 }}
-                          transition={{ duration: 0.15 }}
-                          className="absolute inset-0"
-                        >
-                          {HOURS.map((h) => {
-                            const angleDeg = h * 30 - 90;
-                            const rad = (angleDeg * Math.PI) / 180;
-                            const x = center + radius * Math.cos(rad);
-                            const y = center + radius * Math.sin(rad);
-                            const isSelected = selectedHour === h;
-
-                            return (
-                              <button
-                                key={h}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleSelectHour(h);
-                                }}
-                                style={{
-                                  left: `${x}px`,
-                                  top: `${y}px`,
-                                  transform: "translate(-50%, -50%)",
-                                }}
-                                className={`absolute w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all z-10 cursor-pointer ${
-                                  isSelected
-                                    ? "opacity-0"
-                                    : "text-text-primary hover:text-primary hover:bg-brand-wash"
-                                }`}
-                              >
-                                {h}
-                              </button>
-                            );
-                          })}
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="minutes-dial"
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.9 }}
-                          transition={{ duration: 0.15 }}
-                          className="absolute inset-0"
-                        >
-                          {MINUTES_5.map((m) => {
-                            const angleDeg = m * 6 - 90;
-                            const rad = (angleDeg * Math.PI) / 180;
-                            const x = center + radius * Math.cos(rad);
-                            const y = center + radius * Math.sin(rad);
-                            const isSelected = selectedMinute === m;
-
-                            return (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleSelectMinute(m);
-                                }}
-                                style={{
-                                  left: `${x}px`,
-                                  top: `${y}px`,
-                                  transform: "translate(-50%, -50%)",
-                                }}
-                                className={`absolute w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all z-10 cursor-pointer ${
-                                  isSelected
-                                    ? "opacity-0"
-                                    : "text-text-primary hover:text-primary hover:bg-brand-wash"
-                                }`}
-                              >
-                                {m.toString().padStart(2, "0")}
-                              </button>
-                            );
-                          })}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  {/* Quick Minute Interval Chips */}
-                  {viewMode === "minutes" && (
-                    <div className="flex items-center justify-center gap-1.5 pt-0.5">
-                      {[0, 15, 30, 45].map((min) => (
-                        <button
-                          key={min}
-                          type="button"
-                          onClick={() => handleSelectMinute(min)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                            selectedMinute === min
-                              ? "bg-primary text-white shadow-2xs"
-                              : "bg-surface-muted/70 text-text-secondary hover:text-primary hover:bg-brand-wash border border-border-light"
-                          }`}
-                        >
-                          :{min.toString().padStart(2, "0")}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Quick Coaching Shift Presets */}
-                  {presets && presets.length > 0 && (
-                    <div className="flex flex-col gap-1.5 pt-2 border-t border-border-light/60">
-                      <span className="text-[10px] font-bold text-text-tertiary uppercase tracking-wider flex items-center gap-1">
-                        <Sparkles className="h-3 w-3 text-primary" /> Coaching Shifts
-                      </span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {presets.map((p) => {
-                          const isMatch = value === p.value;
-                          return (
-                            <button
-                              key={p.value}
-                              type="button"
-                              onClick={() => handleSelectPreset(p.value)}
-                              className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold transition-all active:scale-95 cursor-pointer ${
-                                isMatch
-                                  ? "bg-primary text-white font-bold shadow-2xs"
-                                  : "bg-surface hover:bg-brand-wash text-text-secondary hover:text-primary border border-border-input"
-                              }`}
-                            >
-                              {p.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Done / Confirm Button */}
+          <div
+            ref={popoverRef}
+            style={{ top: `${popoverPos.top}px`, left: `${popoverPos.left}px` }}
+            className="fixed z-50 w-[216px] bg-surface border border-border-card rounded-xl shadow-xl p-3 text-text-primary select-none"
+          >
+            {/* Hour : Minute Spinner + AM/PM Radio */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {/* Hour Column */}
+                <div className="flex flex-col w-[46px] border border-border-input rounded-md overflow-hidden bg-surface">
                   <button
                     type="button"
-                    onClick={() => setIsOpen(false)}
-                    className="w-full mt-1 h-10 bg-primary hover:bg-primary-hover text-white rounded-xl text-xs font-bold shadow-xs active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => stepHour(1)}
+                    aria-label="Increase hour"
+                    className="h-6 flex items-center justify-center text-text-tertiary hover:text-primary hover:bg-surface-muted border-b border-border-light transition-colors cursor-pointer"
                   >
-                    <Check className="h-4 w-4" /> Done
+                    <ChevronUp className="h-3.5 w-3.5" />
                   </button>
-                </motion.div>
+                  <div className="h-9 flex items-center justify-center text-base font-bold text-text-primary tabular-nums">
+                    {spinnerHour}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => stepHour(-1)}
+                    aria-label="Decrease hour"
+                    className="h-6 flex items-center justify-center text-text-tertiary hover:text-primary hover:bg-surface-muted border-t border-border-light transition-colors cursor-pointer"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <span className="text-base font-bold text-text-tertiary">:</span>
+
+                {/* Minute Column */}
+                <div className="flex flex-col w-[46px] border border-border-input rounded-md overflow-hidden bg-surface">
+                  <button
+                    type="button"
+                    onClick={() => stepMinute(1)}
+                    aria-label="Increase minute"
+                    className="h-6 flex items-center justify-center text-text-tertiary hover:text-primary hover:bg-surface-muted border-b border-border-light transition-colors cursor-pointer"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="h-9 flex items-center justify-center text-base font-bold text-text-primary tabular-nums">
+                    {spinnerMin}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => stepMinute(-1)}
+                    aria-label="Decrease minute"
+                    className="h-6 flex items-center justify-center text-text-tertiary hover:text-primary hover:bg-surface-muted border-t border-border-light transition-colors cursor-pointer"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            )}
-          </AnimatePresence>,
+
+              {/* AM / PM Radio Buttons */}
+              <div className="flex flex-col gap-2 pl-1">
+                {(["AM", "PM"] as const).map((p) => {
+                  const selected = period === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setPeriodAndCommit(p)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
+                          selected
+                            ? "border-primary"
+                            : "border-border-input"
+                        }`}
+                      >
+                        {selected && (
+                          <span className="w-2 h-2 rounded-full bg-primary" />
+                        )}
+                      </span>
+                      <span className={selected ? "text-text-primary font-bold" : "text-text-tertiary"}>
+                        {p}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>,
           document.body
         )}
     </div>
