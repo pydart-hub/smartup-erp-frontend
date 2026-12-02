@@ -8,8 +8,9 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   SubjectPrediction,
-  PREDICTOR_SUBJECTS_DEFAULT,
-  SUBJECT_CODES,
+  getSubjectsForStream,
+  getP1MaxTotal,
+  normalizeStream,
   parseIntSafe,
   getCombinedTotal,
   getGradeLabel,
@@ -89,23 +90,30 @@ function PlusTwoPredictorResultsContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const userName = searchParams.get("name") || "Student";
+  const stream = normalizeStream(searchParams.get("stream"));
   const [savedToDb, setSavedToDb] = useState(false);
 
-  const [subjects, setSubjects] = useState<SubjectPrediction[]>(PREDICTOR_SUBJECTS_DEFAULT);
+  const [subjects, setSubjects] = useState<SubjectPrediction[]>(() =>
+    getSubjectsForStream(stream)
+  );
   const [p2TeInputs, setP2TeInputs] = useState<Record<string, string>>(() =>
-    Object.fromEntries(PREDICTOR_SUBJECTS_DEFAULT.map((s) => [s.code, String(s.p2te)]))
+    Object.fromEntries(getSubjectsForStream(stream).map((s) => [s.code, String(s.p2te)]))
   );
 
-  // Load marks from query params on mount
+  // Load marks from query params on mount or stream change
   useEffect(() => {
-    setSubjects((prev) =>
-      prev.map((sub) => ({
+    const streamSubjects = getSubjectsForStream(stream);
+    setSubjects(
+      streamSubjects.map((sub) => ({
         ...sub,
         p1te: parseIntSafe(searchParams.get(`p1_${sub.code}_te`), sub.p1te),
         p1ce: parseIntSafe(searchParams.get(`p1_${sub.code}_ce`), sub.p1ce),
       }))
     );
-  }, [searchParams]);
+    setP2TeInputs(
+      Object.fromEntries(streamSubjects.map((s) => [s.code, String(s.p2te)]))
+    );
+  }, [searchParams, stream]);
 
   // Auto-save submission once per unique result page visit
   useEffect(() => {
@@ -119,16 +127,16 @@ function PlusTwoPredictorResultsContent() {
     const name = searchParams.get("name") || "";
     const phone = searchParams.get("phone") || "";
     const district = searchParams.get("district") || "";
-    const stream = searchParams.get("stream") || "Science";
 
     if (!name || !phone) return;
 
+    const streamSubjects = getSubjectsForStream(stream);
     const marks: Record<string, { p1te: number; p1ce: number }> = {};
-    for (const code of SUBJECT_CODES) {
-      const te = searchParams.get(`p1_${code}_te`);
-      const ce = searchParams.get(`p1_${code}_ce`);
+    for (const sub of streamSubjects) {
+      const te = searchParams.get(`p1_${sub.code}_te`);
+      const ce = searchParams.get(`p1_${sub.code}_ce`);
       if (te !== null && ce !== null) {
-        marks[code] = {
+        marks[sub.code] = {
           p1te: parseIntSafe(te, 0),
           p1ce: parseIntSafe(ce, 20),
         };
@@ -190,7 +198,7 @@ function PlusTwoPredictorResultsContent() {
   };
 
   const p1Total = subjects.reduce((sum, sub) => sum + sub.p1ce + sub.p1te, 0);
-  const p1MaxTotal = 520;
+  const p1MaxTotal = getP1MaxTotal(subjects);
   const p1Percentage = ((p1Total / p1MaxTotal) * 100).toFixed(1);
 
   return (

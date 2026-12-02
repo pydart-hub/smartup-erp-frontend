@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const search = searchParams.get("search") || "";
     const district = searchParams.get("district") || "";
+    const stream = searchParams.get("stream") || "";
 
     const where: Record<string, unknown> = {};
 
@@ -25,6 +26,9 @@ export async function GET(req: NextRequest) {
     }
     if (district) {
       where.district = district;
+    }
+    if (stream) {
+      where.stream = stream;
     }
 
     const allSubmissions = await db.plusTwoPredictorSubmission.findMany({

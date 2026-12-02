@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { getPredictorPath } from "@/lib/predictor/calculations";
+import { getPredictorPath, getSubjectsForStream, normalizeStream } from "@/lib/predictor/calculations";
 
 const Background3D = dynamic(
   () => import("@/components/predictor/Background3D"),
@@ -28,16 +28,31 @@ function PlusTwoPredictorMarkEntryContent() {
   const name = searchParams.get("name") || "";
   const phone = searchParams.get("phone") || "";
   const district = searchParams.get("district") || "";
-  const stream = searchParams.get("stream") || "Science";
+  const stream = normalizeStream(searchParams.get("stream"));
 
-  const [marks, setMarks] = useState<SubjectMarkInput[]>([
-    { code: "ENG", name: "English", maxTe: 80, maxCe: 20, te: "", ce: "20" },
-    { code: "MAL", name: "Malayalam / Language", maxTe: 80, maxCe: 20, te: "", ce: "20" },
-    { code: "PHY", name: "Physics", maxTe: 60, maxCe: 20, te: "", ce: "20" },
-    { code: "CHE", name: "Chemistry", maxTe: 60, maxCe: 20, te: "", ce: "20" },
-    { code: "MAT", name: "Mathematics", maxTe: 60, maxCe: 20, te: "", ce: "20" },
-    { code: "CSC", name: "Computer Science / Bio", maxTe: 60, maxCe: 20, te: "", ce: "20" },
-  ]);
+  const [marks, setMarks] = useState<SubjectMarkInput[]>(() =>
+    getSubjectsForStream(stream).map((sub) => ({
+      code: sub.code,
+      name: sub.name,
+      maxTe: sub.isPractical ? 60 : 80,
+      maxCe: 20,
+      te: "",
+      ce: "20",
+    }))
+  );
+
+  useEffect(() => {
+    setMarks(
+      getSubjectsForStream(stream).map((sub) => ({
+        code: sub.code,
+        name: sub.name,
+        maxTe: sub.isPractical ? 60 : 80,
+        maxCe: 20,
+        te: "",
+        ce: "20",
+      }))
+    );
+  }, [stream]);
 
   const handleMarkChange = (code: string, field: "te" | "ce", value: string) => {
     setMarks((prev) =>

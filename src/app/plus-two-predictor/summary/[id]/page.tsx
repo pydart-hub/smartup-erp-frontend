@@ -8,7 +8,8 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   SubjectPrediction,
-  PREDICTOR_SUBJECTS_DEFAULT,
+  getSubjectsForStream,
+  normalizeStream,
   parseIntSafe,
   getCombinedTotal,
   getGradeLabel,
@@ -25,14 +26,17 @@ const Background3D = dynamic(
 function PlusTwoPredictorSummaryContent() {
   const searchParams = useSearchParams();
   const userName = searchParams.get("name") || "Student";
+  const stream = normalizeStream(searchParams.get("stream"));
   const [loading, setLoading] = useState(true);
 
-  const [subjects, setSubjects] = useState<SubjectPrediction[]>(PREDICTOR_SUBJECTS_DEFAULT);
+  const [subjects, setSubjects] = useState<SubjectPrediction[]>(() =>
+    getSubjectsForStream(stream)
+  );
 
   // Load marks from query params on mount
   useEffect(() => {
-    setSubjects((prev) =>
-      prev.map((sub) => ({
+    setSubjects(
+      getSubjectsForStream(stream).map((sub) => ({
         ...sub,
         p1te: parseIntSafe(searchParams.get(`p1_${sub.code}_te`), sub.p1te),
         p1ce: parseIntSafe(searchParams.get(`p1_${sub.code}_ce`), sub.p1ce),
@@ -47,7 +51,7 @@ function PlusTwoPredictorSummaryContent() {
     }, 2000);
 
     return () => clearTimeout(timer);
-  }, [searchParams]);
+  }, [searchParams, stream]);
 
   const getGradeStyle = (grade: string) => {
     if (grade === "A+") return "bg-emerald-50 text-emerald-700 border border-emerald-200";
@@ -232,12 +236,12 @@ function PlusTwoPredictorSummaryContent() {
                 ✦ {userName.toUpperCase()}'S SUMMARY
               </div>
               <span className="text-[10px] font-bold text-purple-600 uppercase tracking-widest leading-none bg-purple-50 px-2 py-1 rounded-full border border-purple-100">
-                Science
+                {stream}
               </span>
             </div>
 
             <div className="font-black text-sm text-slate-800 leading-snug">
-              {userName}: Staying on Top of Your Plus Two Science Aspirations
+              {userName}: Staying on Top of Your Plus Two {stream} Aspirations
             </div>
 
             <ul className="space-y-2.5 text-xs text-slate-600 list-disc pl-4 leading-relaxed">

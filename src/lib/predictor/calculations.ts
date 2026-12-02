@@ -1,3 +1,5 @@
+export type StreamType = "Science" | "Commerce" | "Humanities";
+
 export interface SubjectPrediction {
   code: string;
   name: string;
@@ -17,16 +19,64 @@ export interface TargetResult {
   status: TargetStatus;
 }
 
-export const PREDICTOR_SUBJECTS_DEFAULT: SubjectPrediction[] = [
-  { code: "ENG", name: "English", isPractical: false, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 0, p2te: 80 },
-  { code: "MAL", name: "Malayalam / Language", isPractical: false, p1ce: 20, p1te: 65, p2ce: 20, p2pe: 0, p2te: 75 },
-  { code: "PHY", name: "Physics", isPractical: true, p1ce: 20, p1te: 25, p2ce: 20, p2pe: 40, p2te: 60 },
-  { code: "CHE", name: "Chemistry", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-  { code: "MAT", name: "Mathematics", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-  { code: "CSC", name: "Computer Science / Bio", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-];
+export const STREAM_SUBJECTS: Record<StreamType, SubjectPrediction[]> = {
+  Science: [
+    { code: "ENG", name: "English", isPractical: false, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 0, p2te: 80 },
+    { code: "MAL", name: "Malayalam / Language", isPractical: false, p1ce: 20, p1te: 65, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "PHY", name: "Physics", isPractical: true, p1ce: 20, p1te: 25, p2ce: 20, p2pe: 40, p2te: 60 },
+    { code: "CHE", name: "Chemistry", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
+    { code: "MAT", name: "Mathematics", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
+    { code: "CSC", name: "Computer Science / Bio", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
+  ],
+  Commerce: [
+    { code: "ENG", name: "English", isPractical: false, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 0, p2te: 80 },
+    { code: "MAL", name: "Malayalam / Language", isPractical: false, p1ce: 20, p1te: 65, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "BST", name: "Business Studies", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "ACC", name: "Accountancy (with CA)", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
+    { code: "ECO", name: "Economics", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "CA", name: "Computer Application", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
+  ],
+  Humanities: [
+    { code: "ENG", name: "English", isPractical: false, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 0, p2te: 80 },
+    { code: "MAL", name: "Malayalam / Language", isPractical: false, p1ce: 20, p1te: 65, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "HIS", name: "History", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "ECO", name: "Economics", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "POL", name: "Political Science", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+    { code: "SOC", name: "Sociology / Optional", isPractical: false, p1ce: 20, p1te: 55, p2ce: 20, p2pe: 0, p2te: 75 },
+  ],
+};
 
-export const SUBJECT_CODES = ["ENG", "MAL", "PHY", "CHE", "MAT", "CSC"] as const;
+export const ALL_SUBJECT_LABELS: Record<string, string> = {
+  ENG: "English",
+  MAL: "Malayalam / Language",
+  PHY: "Physics",
+  CHE: "Chemistry",
+  MAT: "Mathematics",
+  CSC: "Computer Science / Bio",
+  BST: "Business Studies",
+  ACC: "Accountancy (with CA)",
+  ECO: "Economics",
+  CA: "Computer Application",
+  HIS: "History",
+  POL: "Political Science",
+  SOC: "Sociology / Optional",
+};
+
+export function normalizeStream(stream: string | null | undefined): StreamType {
+  if (stream === "Commerce" || stream === "Humanities" || stream === "Science") {
+    return stream;
+  }
+  return "Science";
+}
+
+export function getSubjectsForStream(stream: string | null | undefined): SubjectPrediction[] {
+  const key = normalizeStream(stream);
+  return STREAM_SUBJECTS[key].map((sub) => ({ ...sub }));
+}
+
+export function getP1MaxTotal(subjects: SubjectPrediction[]): number {
+  return subjects.reduce((sum, sub) => sum + (sub.isPractical ? 80 : 100), 0);
+}
 
 export function parseIntSafe(value: string | null, fallback: number): number {
   if (value === null || value.trim() === "") return fallback;

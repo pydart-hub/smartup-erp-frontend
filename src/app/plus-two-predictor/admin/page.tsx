@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import dynamic from "next/dynamic";
-import { getPredictorPath } from "@/lib/predictor/calculations";
+import { ALL_SUBJECT_LABELS, getPredictorPath } from "@/lib/predictor/calculations";
 
 const Background3D = dynamic(
   () => import("@/components/predictor/Background3D"),
@@ -29,11 +29,7 @@ const KERALA_DISTRICTS = [
   "Malappuram", "Kozhikode", "Wayanad", "Kannur", "Kasaragod",
 ];
 
-const SUBJECT_CODES = ["ENG", "MAL", "PHY", "CHE", "MAT", "CSC"];
-const SUBJECT_LABELS: Record<string, string> = {
-  ENG: "English", MAL: "Malayalam / Language", PHY: "Physics",
-  CHE: "Chemistry", MAT: "Mathematics", CSC: "Computer Science / Bio",
-};
+const ALL_SUBJECT_CODES = Object.keys(ALL_SUBJECT_LABELS);
 
 function formatDate(iso: string) {
   const d = new Date(iso);
@@ -46,11 +42,11 @@ function formatDate(iso: string) {
 function downloadCSV(submissions: Submission[]) {
   const headers = [
     "Name", "Phone", "District", "Stream", "Submitted At",
-    ...SUBJECT_CODES.flatMap((c) => [`${c} P1 TE`, `${c} P1 CE`]),
+    ...ALL_SUBJECT_CODES.flatMap((c) => [`${c} P1 TE`, `${c} P1 CE`]),
   ];
   const rows = submissions.map((s) => [
     s.name, s.phone, s.district, s.stream, formatDate(s.submittedAt),
-    ...SUBJECT_CODES.flatMap((c) => [
+    ...ALL_SUBJECT_CODES.flatMap((c) => [
       s.marksJson?.[c]?.p1te ?? "", s.marksJson?.[c]?.p1ce ?? "",
     ]),
   ]);
@@ -183,6 +179,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [district, setDistrict] = useState("");
+  const [streamFilter, setStreamFilter] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const limit = 50;
@@ -195,6 +192,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (search) params.set("search", search);
       if (district) params.set("district", district);
+      if (streamFilter) params.set("stream", streamFilter);
 
       const res = await fetch(`/api/predictor/admin?${params.toString()}`);
       if (res.status === 401) { onLogout(); return; }
@@ -208,7 +206,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, [page, search, district, onLogout]);
+  }, [page, search, district, streamFilter, onLogout]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -218,6 +216,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
       const params = new URLSearchParams({ all: "true" });
       if (search) params.set("search", search);
       if (district) params.set("district", district);
+      if (streamFilter) params.set("stream", streamFilter);
 
       const res = await fetch(`/api/predictor/admin?${params.toString()}`);
       if (res.status === 401) { onLogout(); return; }
@@ -318,6 +317,16 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
+          <select
+            value={streamFilter}
+            onChange={(e) => { setStreamFilter(e.target.value); setPage(1); }}
+            className="p-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 text-slate-700 shadow-sm cursor-pointer"
+          >
+            <option value="">All Streams</option>
+            <option value="Science">Science</option>
+            <option value="Commerce">Commerce</option>
+            <option value="Humanities">Humanities</option>
+          </select>
           <button
             onClick={fetchData}
             className="px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-xs transition cursor-pointer shadow-sm"
@@ -415,8 +424,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                                             <div><span className="text-slate-400 font-semibold">Name:</span> {h.name}</div>
                                             <div><span className="text-slate-400 font-semibold">Phone:</span> {h.phone} · <span className="text-slate-400 font-semibold">District:</span> {h.district}</div>
                                             <div className="font-bold text-purple-700 mt-1 border-t border-slate-100/50 pt-1">
-                                              Marks: {SUBJECT_CODES.map(code => {
-                                                const m = h.marksJson?.[code];
+                                              Marks: {Object.entries(h.marksJson || {}).map(([code, m]) => {
                                                 return `${code}: ${m ? (m.p1te + m.p1ce) : '—'}`;
                                               }).join(' · ')}
                                             </div>
@@ -473,12 +481,11 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                                   </div>
                                 )}
                                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                                  {SUBJECT_CODES.map((code) => {
-                                    const m = activeEntry.marksJson?.[code];
+                                  {Object.entries(activeEntry.marksJson || {}).map(([code, m]) => {
                                     return (
                                       <div key={code} className="bg-white border border-purple-100 rounded-xl p-3 text-center shadow-sm">
                                         <div className="text-[10px] font-bold text-purple-600 uppercase tracking-wider mb-1">
-                                          {SUBJECT_LABELS[code]}
+                                          {ALL_SUBJECT_LABELS[code] || code}
                                         </div>
                                         <div className="text-slate-700 font-black text-sm">
                                           {m ? `${m.p1te + m.p1ce}` : "—"}
