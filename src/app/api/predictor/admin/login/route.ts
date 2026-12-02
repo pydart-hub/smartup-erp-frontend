@@ -1,22 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-
-const ADMIN_USERNAME = "admin@SmartUp";
-const ADMIN_PASSWORD = "admin@SmartUp!";
-const SESSION_COOKIE = "predictor-admin-session";
-const SESSION_VALUE = "smartup-predictor-admin-2024";
+import {
+  PREDICTOR_SESSION_COOKIE,
+  getPredictorAdminCredentials,
+} from "@/lib/predictor/auth";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { username, password } = body;
+    const creds = getPredictorAdminCredentials();
 
-    if (username !== ADMIN_USERNAME || password !== ADMIN_PASSWORD) {
+    if (username !== creds.username || password !== creds.password) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
     const cookieStore = await cookies();
-    cookieStore.set(SESSION_COOKIE, SESSION_VALUE, {
+    cookieStore.set(PREDICTOR_SESSION_COOKIE, creds.sessionValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",

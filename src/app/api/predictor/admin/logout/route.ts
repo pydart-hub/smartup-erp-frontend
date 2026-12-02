@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-
-const SESSION_COOKIE = "predictor-admin-session";
+import { PREDICTOR_SESSION_COOKIE } from "@/lib/predictor/auth";
 
 export async function POST() {
   try {
     const cookieStore = await cookies();
-    cookieStore.delete(SESSION_COOKIE);
+    cookieStore.delete(PREDICTOR_SESSION_COOKIE);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("[predictor/admin/logout] Error:", error);

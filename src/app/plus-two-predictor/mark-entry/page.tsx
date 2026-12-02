@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
+import { getPredictorPath } from "@/lib/predictor/calculations";
 
 const Background3D = dynamic(
   () => import("@/components/predictor/Background3D"),
@@ -78,7 +79,7 @@ function PlusTwoPredictorMarkEntryContent() {
       query.set(`p1_${item.code}_ce`, item.ce);
     });
 
-    router.push(`/plus-two-predictor/results/${randomId}?${query.toString()}`);
+    router.push(`${getPredictorPath(`/results/${randomId}`)}?${query.toString()}`);
   };
 
   return (
@@ -88,7 +89,7 @@ function PlusTwoPredictorMarkEntryContent() {
       <div className="max-w-3xl mx-auto space-y-6 relative z-10">
         {/* Top Branding Navigation */}
         <div className="flex justify-between items-center">
-          <Link href="/plus-two-predictor" className="flex items-center gap-2">
+          <Link href={getPredictorPath("/")} className="flex items-center gap-2">
             <Image
               src="/smartup-logo-v2.png"
               alt="SmartUp"
@@ -101,7 +102,7 @@ function PlusTwoPredictorMarkEntryContent() {
             </span>
           </Link>
           <Link
-            href={`/plus-two-predictor?name=${encodeURIComponent(name)}&phone=${encodeURIComponent(phone)}&district=${encodeURIComponent(district)}`}
+            href={`${getPredictorPath("/")}?name=${encodeURIComponent(name)}&phone=${encodeURIComponent(phone)}&district=${encodeURIComponent(district)}&stream=${encodeURIComponent(stream)}`}
             className="text-xs bg-white/70 hover:bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl text-slate-700 transition shadow-sm"
           >
             ← Back

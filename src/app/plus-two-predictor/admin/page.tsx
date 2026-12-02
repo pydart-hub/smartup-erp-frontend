@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import dynamic from "next/dynamic";
+import { getPredictorPath } from "@/lib/predictor/calculations";
 
 const Background3D = dynamic(
   () => import("@/components/predictor/Background3D"),
@@ -30,8 +31,8 @@ const KERALA_DISTRICTS = [
 
 const SUBJECT_CODES = ["ENG", "MAL", "PHY", "CHE", "MAT", "CSC"];
 const SUBJECT_LABELS: Record<string, string> = {
-  ENG: "English", MAL: "Malayalam", PHY: "Physics",
-  CHE: "Chemistry", MAT: "Mathematics", CSC: "Computer Science",
+  ENG: "English", MAL: "Malayalam / Language", PHY: "Physics",
+  CHE: "Chemistry", MAT: "Mathematics", CSC: "Computer Science / Bio",
 };
 
 function formatDate(iso: string) {
@@ -162,7 +163,7 @@ function LoginForm({ onLogin }: { onLogin: () => void }) {
         </form>
 
         <p className="text-center text-xs text-slate-400">
-          <Link href="/plus-two-predictor" className="hover:text-violet-600 transition">
+          <Link href={getPredictorPath("/")} className="hover:text-violet-600 transition">
             ← Back to predictor
           </Link>
         </p>

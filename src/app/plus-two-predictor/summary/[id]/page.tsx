@@ -6,53 +6,39 @@ import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
+import {
+  SubjectPrediction,
+  PREDICTOR_SUBJECTS_DEFAULT,
+  parseIntSafe,
+  getCombinedTotal,
+  getGradeLabel,
+  getAplusTarget,
+  getPassTarget,
+  getPredictorPath,
+} from "@/lib/predictor/calculations";
 
 const Background3D = dynamic(
   () => import("@/components/predictor/Background3D"),
   { ssr: false }
 );
 
-interface SubjectPrediction {
-  code: string;
-  name: string;
-  isPractical: boolean;
-  p1ce: number;
-  p1te: number;
-  p2ce: number;
-  p2pe: number;
-  p2te: number;
-}
-
 function PlusTwoPredictorSummaryContent() {
   const searchParams = useSearchParams();
   const userName = searchParams.get("name") || "Student";
   const [loading, setLoading] = useState(true);
 
-  const [subjects, setSubjects] = useState<SubjectPrediction[]>([
-    { code: "ENG", name: "English", isPractical: false, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 0, p2te: 80 },
-    { code: "MAL", name: "Malayalam", isPractical: false, p1ce: 20, p1te: 65, p2ce: 20, p2pe: 0, p2te: 75 },
-    { code: "PHY", name: "Physics", isPractical: true, p1ce: 20, p1te: 25, p2ce: 20, p2pe: 40, p2te: 60 },
-    { code: "CHE", name: "Chemistry", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-    { code: "MAT", name: "Mathematics", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-    { code: "CSC", name: "Computer Science", isPractical: true, p1ce: 20, p1te: 45, p2ce: 20, p2pe: 40, p2te: 55 },
-  ]);
+  const [subjects, setSubjects] = useState<SubjectPrediction[]>(PREDICTOR_SUBJECTS_DEFAULT);
 
   // Load marks from query params on mount
   useEffect(() => {
     setSubjects((prev) =>
-      prev.map((sub) => {
-        const qP1Te = searchParams.get(`p1_${sub.code}_te`);
-        const qP1Ce = searchParams.get(`p1_${sub.code}_ce`);
-        const qP2Te = searchParams.get(`p2_${sub.code}_te`);
-        const qP2Ce = searchParams.get(`p2_${sub.code}_ce`);
-        return {
-          ...sub,
-          p1te: qP1Te ? parseInt(qP1Te) : sub.p1te,
-          p1ce: qP1Ce ? parseInt(qP1Ce) : sub.p1ce,
-          p2te: qP2Te ? parseInt(qP2Te) : sub.p2te,
-          p2ce: qP2Ce ? parseInt(qP2Ce) : sub.p2ce,
-        };
-      })
+      prev.map((sub) => ({
+        ...sub,
+        p1te: parseIntSafe(searchParams.get(`p1_${sub.code}_te`), sub.p1te),
+        p1ce: parseIntSafe(searchParams.get(`p1_${sub.code}_ce`), sub.p1ce),
+        p2te: parseIntSafe(searchParams.get(`p2_${sub.code}_te`), sub.p2te),
+        p2ce: parseIntSafe(searchParams.get(`p2_${sub.code}_ce`), sub.p2ce),
+      }))
     );
 
     // Simulate analysis loading screen
@@ -63,21 +49,6 @@ function PlusTwoPredictorSummaryContent() {
     return () => clearTimeout(timer);
   }, [searchParams]);
 
-  const getCombinedTotal = (sub: SubjectPrediction) => {
-    return sub.p1ce + sub.p1te + sub.p2ce + sub.p2pe + sub.p2te;
-  };
-
-  const getGrade = (total: number) => {
-    if (total >= 180) return "A+";
-    if (total >= 160) return "A";
-    if (total >= 140) return "B+";
-    if (total >= 120) return "B";
-    if (total >= 100) return "C+";
-    if (total >= 80) return "C";
-    if (total >= 60) return "D+";
-    return "D";
-  };
-
   const getGradeStyle = (grade: string) => {
     if (grade === "A+") return "bg-emerald-50 text-emerald-700 border border-emerald-200";
     if (grade === "A") return "bg-emerald-50/50 text-emerald-600 border border-emerald-100";
@@ -87,22 +58,11 @@ function PlusTwoPredictorSummaryContent() {
   };
 
   // Counts
-  const totalAPlus = subjects.filter((sub) => getGrade(getCombinedTotal(sub)) === "A+").length;
-  const doublePasses = subjects.filter((sub) => getCombinedTotal(sub) >= 60).length; // combined pass (D+ or above)
-
-  // Calculate minimum Plus Two TE needed for A+
-  // Fixed marks = P1CE + P1TE + P2CE + P2PE (Lab)
-  // Min P2 TE for A+ = 180 - fixedTotal
-  const getAplusTarget = (sub: SubjectPrediction) => {
-    const maxTe = sub.isPractical ? 60 : 80;
-    const fixedTotal = sub.p1ce + sub.p1te + sub.p2ce + sub.p2pe;
-    const needed = 180 - fixedTotal;
-    if (needed <= 0) return { needed: 0, maxTe, status: "guaranteed" as const };
-    if (needed > maxTe) return { needed, maxTe, status: "impossible" as const };
-    if (needed === maxTe) return { needed, maxTe, status: "risk" as const };
-    if (needed >= maxTe * 0.85) return { needed, maxTe, status: "hard" as const };
-    return { needed, maxTe, status: "ok" as const };
-  };
+  const totalAPlus = subjects.filter((sub) => getGradeLabel(getCombinedTotal(sub)) === "A+").length;
+  const doublePasses = subjects.filter((sub) => {
+    const passTarget = getPassTarget(sub);
+    return passTarget.status !== "impossible" && sub.p2te >= passTarget.needed;
+  }).length;
 
   // Share functionality
   const handleCopyLink = () => {
@@ -168,7 +128,7 @@ function PlusTwoPredictorSummaryContent() {
       <div className="max-w-2xl mx-auto space-y-6 relative z-10">
         {/* Top Header */}
         <div className="flex justify-between items-center">
-          <Link href="/plus-two-predictor" className="flex items-center gap-2">
+          <Link href={getPredictorPath("/")} className="flex items-center gap-2">
             <Image
               src="/smartup-logo-v2.png"
               alt="SmartUp"
@@ -224,12 +184,21 @@ function PlusTwoPredictorSummaryContent() {
             <div className="divide-y divide-slate-100 border border-slate-100 rounded-2xl bg-slate-50/30 overflow-hidden">
               {subjects.map((sub) => {
                 const total = getCombinedTotal(sub);
-                const grade = getGrade(total);
+                const grade = getGradeLabel(total);
                 const aplus = getAplusTarget(sub);
+                const pass = getPassTarget(sub);
                 return (
                   <div key={sub.code} className="flex justify-between items-center px-4 py-3 hover:bg-white/40 transition gap-3">
                     <span className="font-extrabold text-sm text-slate-700 flex-shrink-0">{sub.name}</span>
                     <div className="flex items-center gap-2 flex-wrap justify-end">
+                      {/* Pass target badge */}
+                      {pass.status === "guaranteed" ? (
+                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">Pass: Secured</span>
+                      ) : pass.status === "impossible" ? (
+                        <span className="text-[10px] font-bold text-red-500 bg-red-50 border border-red-200 px-2 py-0.5 rounded-lg">Pass: Needs Imp.</span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg">Pass: {pass.needed}/{pass.maxTe}</span>
+                      )}
                       {/* A+ target badge */}
                       {aplus.status === "guaranteed" && (
                         <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">✓ A+ Secured</span>
@@ -274,21 +243,28 @@ function PlusTwoPredictorSummaryContent() {
             <ul className="space-y-2.5 text-xs text-slate-600 list-disc pl-4 leading-relaxed">
               {subjects.map((sub) => {
                 const aplus = getAplusTarget(sub);
-                let message = "";
-                
+                const pass = getPassTarget(sub);
+                const passNote =
+                  pass.status === "guaranteed"
+                    ? "Pass is already secured."
+                    : pass.status === "impossible"
+                      ? "Needs Plus One improvement to reach pass marks."
+                      : `Minimum ${pass.needed}/${pass.maxTe} in Plus Two TE needed to pass.`;
+
+                let aplusNote = "";
                 if (aplus.status === "guaranteed") {
-                  message = `Scored ${sub.p1te} in Plus One TE (with 20 CE). You have already secured A+!`;
+                  aplusNote = "You have already secured A+!";
                 } else if (aplus.status === "impossible") {
-                  message = `Scored ${sub.p1te} in Plus One TE (with 20 CE). A+ is not reachable for this subject.`;
+                  aplusNote = "A+ is not reachable for this subject.";
                 } else {
                   const labText = sub.isPractical ? "40 Lab and " : "";
                   const riskText = aplus.status === "risk" ? " It is risky!" : "";
-                  message = `Scored ${sub.p1te} in Plus One TE (with 20 CE). With ${labText}20 CE in Plus Two, you need to get ${aplus.needed} marks in Plus Two TE to get A+.${riskText}`;
+                  aplusNote = `With ${labText}20 CE in Plus Two, you need ${aplus.needed} marks in Plus Two TE for A+.${riskText}`;
                 }
 
                 return (
                   <li key={sub.code}>
-                    <span className="font-extrabold text-slate-700">{sub.name}</span>: {message}
+                    <span className="font-extrabold text-slate-700">{sub.name}</span>: Scored {sub.p1te} in Plus One TE (with {sub.p1ce} CE). {passNote} {aplusNote}
                   </li>
                 );
               })}

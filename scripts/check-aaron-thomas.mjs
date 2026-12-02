@@ -26,6 +26,7 @@ async function fetchWithRetry(url, options = {}, retries = 3) {
   throw new Error(`Failed to fetch ${url} after ${retries} attempts`);
 }
 
+
 async function run() {
   console.log('Base URL:', baseUrl);
   

@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
+import { getPredictorPath } from "@/lib/predictor/calculations";
 
 // Dynamically import 3D background with SSR disabled to avoid WebGL server-side rendering issues
 const Background3D = dynamic(
@@ -37,18 +38,23 @@ function PlusTwoPredictorLandingContent() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !phone || !district || !agree) {
+    const cleanedPhone = phone.replace(/\D/g, "");
+    if (!name.trim() || !cleanedPhone || !district || !agree) {
       alert("Please fill in all details and agree to terms.");
       return;
     }
-    
+    if (!/^[6-9]\d{9}$/.test(cleanedPhone)) {
+      alert("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+
     const query = new URLSearchParams();
-    query.set("name", name);
-    query.set("phone", phone);
+    query.set("name", name.trim());
+    query.set("phone", cleanedPhone);
     query.set("district", district);
     query.set("stream", stream);
 
-    router.push(`/plus-two-predictor/mark-entry?${query.toString()}`);
+    router.push(`${getPredictorPath("/mark-entry")}?${query.toString()}`);
   };
 
   return (
@@ -63,7 +69,7 @@ function PlusTwoPredictorLandingContent() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
         >
-          <Link href="/plus-two-predictor/admin" className="flex items-center gap-3 hover:opacity-85 transition cursor-pointer select-none">
+          <Link href={getPredictorPath("/admin")} className="flex items-center gap-3 hover:opacity-85 transition cursor-pointer select-none">
             <Image
               src="/smartup-logo-v2.png"
               alt="SmartUp"
@@ -168,9 +174,11 @@ function PlusTwoPredictorLandingContent() {
                   </span>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="Number"
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="10-digit mobile number"
                     className="w-full p-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#5f2ea8] focus:border-transparent text-slate-800 placeholder:text-slate-400 transition shadow-sm"
                     required
                   />

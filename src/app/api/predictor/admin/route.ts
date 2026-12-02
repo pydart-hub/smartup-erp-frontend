@@ -1,15 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/public-exam/db";
-import { cookies } from "next/headers";
-
-const SESSION_COOKIE = "predictor-admin-session";
-const SESSION_VALUE = "smartup-predictor-admin-2024";
+import { isPredictorAdminAuthenticated } from "@/lib/predictor/auth";
 
 export async function GET(req: NextRequest) {
   // Validate admin session cookie
-  const cookieStore = await cookies();
-  const session = cookieStore.get(SESSION_COOKIE);
-  if (!session || session.value !== SESSION_VALUE) {
+  if (!(await isPredictorAdminAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
