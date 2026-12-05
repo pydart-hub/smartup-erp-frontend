@@ -9,9 +9,11 @@ import {
   ChevronRight,
   Users,
   ClipboardCheck,
+  FileSpreadsheet,
 } from "lucide-react";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
 import { Card, CardContent } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { getClassWiseAttendance } from "@/lib/api/attendance";
@@ -110,14 +112,22 @@ export default function AttendanceLandingPage() {
       <BreadcrumbNav />
 
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-text-primary flex items-center gap-2">
-          <ClipboardCheck className="h-6 w-6 text-primary" />
-          Attendance
-        </h1>
-        <p className="text-sm text-text-secondary mt-0.5">
-          Manage student and staff attendance for your branch
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-2">
+            <ClipboardCheck className="h-6 w-6 text-primary" />
+            Attendance
+          </h1>
+          <p className="text-sm text-text-secondary mt-0.5">
+            Manage student and staff attendance for your branch
+          </p>
+        </div>
+        <Link href="/dashboard/branch-manager/attendance/staff/report">
+          <Button variant="outline" size="sm" className="gap-1.5">
+            <FileSpreadsheet className="h-4 w-4 text-primary" />
+            Staff Monthly Report
+          </Button>
+        </Link>
       </div>
 
       {/* Today's quick summary */}

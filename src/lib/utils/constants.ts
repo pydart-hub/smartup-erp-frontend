@@ -199,6 +199,7 @@ export const BRANCH_MANAGER_NAV: NavItem[] = [
     children: [
       { label: "Students", href: "/dashboard/branch-manager/attendance/students", icon: "GraduationCap", emoji: "👨‍🎓" },
       { label: "Staff", href: "/dashboard/branch-manager/attendance/staff", icon: "Briefcase", emoji: "💼" },
+      { label: "Staff Report", href: "/dashboard/branch-manager/attendance/staff/report", icon: "FileSpreadsheet", emoji: "📊" },
     ],
   },
   { label: "Course Schedule", href: "/dashboard/branch-manager/course-schedule", icon: "CalendarDays", emoji: "📅" },

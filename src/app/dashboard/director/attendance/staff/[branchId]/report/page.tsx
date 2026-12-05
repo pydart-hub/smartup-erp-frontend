@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { GifLoader } from "@/components/ui/GifLoader";
 import { getEmployees, getEmployeeAttendance } from "@/lib/api/employees";
+import { getSessionVisitingBranch, getUnmatchedDayVisitingBranch } from "@/lib/utils/attendanceReportVisiting";
 
 // Status definitions with full display words
 const statusMap: Record<string, string> = {
@@ -362,19 +363,22 @@ export default function StaffMonthlyReportPage() {
           if (rec.sessions && rec.sessions.length > 1) {
             const sessLines = rec.sessions
               .map((s, idx) => {
+                const vBranch = getSessionVisitingBranch(s, rec.sessions, rec.custom_visiting_branch);
+                const vPart = vBranch ? ` (Visiting: ${vBranch})` : "";
                 if (s.status === "Absent") {
-                  return `S${idx + 1}: Absent`;
+                  return `S${idx + 1}: Absent${vPart}`;
                 }
                 const sClassTime = s.class_time || rec.custom_class_time || (idx === 0 ? "09:00" : "16:00");
                 const sLate = getSessionLateMinutes(s.in_time, sClassTime);
                 const latePart = sLate > 0 ? ` (${sLate}m late)` : "";
                 const in12 = formatTo12Hour(s.in_time) || "--";
                 const out12 = formatTo12Hour(s.out_time) || "--";
-                return `S${idx + 1}: ${in12} - ${out12}${latePart}`;
+                return `S${idx + 1}: ${in12} - ${out12}${latePart}${vPart}`;
               })
               .join("\n");
             const hrs = rec.working_hours ? `\n(Tot: ${rec.working_hours})` : "";
-            const visitingSuffix = rec.custom_visiting_branch ? `\n(Visiting: ${rec.custom_visiting_branch.replace("Smart Up ", "").replace("Smart Up", "HQ")})` : "";
+            const unmatchedVisiting = getUnmatchedDayVisitingBranch(rec.sessions, rec.custom_visiting_branch);
+            const visitingSuffix = unmatchedVisiting ? `\n(Visiting: ${unmatchedVisiting})` : "";
             return `${fullWord}\n${sessLines}${hrs}${visitingSuffix}`;
           }
 
@@ -494,19 +498,22 @@ export default function StaffMonthlyReportPage() {
         if (rec.sessions && rec.sessions.length > 1) {
           const sessDetails = rec.sessions
             .map((s, idx) => {
+              const vBranch = getSessionVisitingBranch(s, rec.sessions, rec.custom_visiting_branch);
+              const vPart = vBranch ? ` (Visiting: ${vBranch})` : "";
               if (s.status === "Absent") {
-                return `S${idx + 1}: Absent`;
+                return `S${idx + 1}: Absent${vPart}`;
               }
               const sClassTime = s.class_time || rec.custom_class_time || (idx === 0 ? "09:00" : "16:00");
               const sLate = getSessionLateMinutes(s.in_time, sClassTime);
               const latePart = sLate > 0 ? ` (${sLate}m late)` : "";
               const in12 = formatTo12Hour(s.in_time) || "--";
               const out12 = formatTo12Hour(s.out_time) || "--";
-              return `S${idx + 1}: ${in12}-${out12}${latePart}`;
+              return `S${idx + 1}: ${in12}-${out12}${latePart}${vPart}`;
             })
             .join("; ");
           const hrs = rec.working_hours ? ` (${rec.working_hours})` : "";
-          const visitingSuffix = rec.custom_visiting_branch ? ` (Visiting: ${rec.custom_visiting_branch.replace("Smart Up ", "").replace("Smart Up", "HQ")})` : "";
+          const unmatchedVisiting = getUnmatchedDayVisitingBranch(rec.sessions, rec.custom_visiting_branch);
+          const visitingSuffix = unmatchedVisiting ? ` (Visiting: ${unmatchedVisiting})` : "";
           rowData[dateStr] = `${fullWord} [${sessDetails}]${hrs}${visitingSuffix}`;
         } else if ((rec.status === "Present" || rec.status === "Half Day") && (rec.in_time || rec.out_time)) {
           const hrs = rec.working_hours ? ` (${rec.working_hours})` : "";
@@ -712,11 +719,14 @@ export default function StaffMonthlyReportPage() {
                                 {fullWord}
                               </span>
 
-                              {rec.custom_visiting_branch && (
-                                <span className="text-[9px] text-blue-600 dark:text-blue-400 font-bold bg-blue-50 dark:bg-blue-950/30 px-1 py-0.5 rounded mt-0.5" title={`Visiting Branch: ${rec.custom_visiting_branch}`}>
-                                  📍 {rec.custom_visiting_branch.replace("Smart Up ", "").replace("Smart Up", "HQ")}
-                                </span>
-                              )}
+                              {(() => {
+                                const unmatchedVisiting = getUnmatchedDayVisitingBranch(rec.sessions, rec.custom_visiting_branch);
+                                return unmatchedVisiting ? (
+                                  <span className="text-[9px] text-blue-600 dark:text-blue-400 font-bold bg-blue-50 dark:bg-blue-950/30 px-1 py-0.5 rounded mt-0.5" title={`Visiting Branch: ${rec.custom_visiting_branch}`}>
+                                    📍 {unmatchedVisiting}
+                                  </span>
+                                ) : null;
+                              })()}
 
                               {/* Multi-Session display */}
                               {hasMultipleSessions ? (
@@ -727,18 +737,19 @@ export default function StaffMonthlyReportPage() {
                                     const sLate = !isAbsent ? getSessionLateMinutes(s.in_time, sClassTime) : 0;
                                     const in12 = formatTo12Hour(s.in_time) || "--:--";
                                     const out12 = formatTo12Hour(s.out_time) || "--:--";
+                                    const sVisitingBranch = getSessionVisitingBranch(s, rec.sessions, rec.custom_visiting_branch);
 
                                     return (
                                       <div
                                         key={s.id || sIdx}
-                                        className={`text-[9px] font-medium px-1.5 py-0.5 rounded border flex items-center justify-between gap-1 w-full max-w-[145px] ${
+                                        className={`text-[9px] font-medium px-1.5 py-0.5 rounded border flex items-center justify-between gap-1 w-full max-w-[175px] ${
                                           isAbsent
                                             ? "bg-rose-50/90 text-rose-700 border-rose-200/90 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/50"
                                             : "text-text-secondary bg-surface border-border-light/80"
                                         }`}
                                         title={s.title || `Session ${sIdx + 1} (${s.status || "Present"})`}
                                       >
-                                        <div className="flex items-center gap-1">
+                                        <div className="flex items-center gap-1 flex-wrap">
                                           <span className={`font-bold ${isAbsent ? "text-error" : "text-primary"}`}>
                                             S{sIdx + 1}
                                           </span>
@@ -749,6 +760,11 @@ export default function StaffMonthlyReportPage() {
                                           ) : (
                                             <span>
                                               {in12} - {out12}
+                                            </span>
+                                          )}
+                                          {sVisitingBranch && (
+                                            <span className="text-[8.5px] text-blue-600 dark:text-blue-400 font-bold bg-blue-50 dark:bg-blue-950/40 px-1 rounded whitespace-nowrap" title={`Visiting: ${sVisitingBranch}`}>
+                                              📍 {sVisitingBranch}
                                             </span>
                                           )}
                                         </div>

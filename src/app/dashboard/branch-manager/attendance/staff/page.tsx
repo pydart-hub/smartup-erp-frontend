@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardCheck, Calendar, Users, CheckCircle,
   XCircle, Clock, Loader2, UserX, Save, ArrowLeft, Building2, LogIn, LogOut,
-  Palmtree, Sliders, Sparkles, BookOpen, Plus, Trash2, CheckCheck,
+  Palmtree, Sliders, Sparkles, BookOpen, Plus, Trash2, CheckCheck, FileSpreadsheet,
 } from "lucide-react";
 import Link from "next/link";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
@@ -1125,7 +1125,13 @@ export default function StaffAttendancePage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Link href="/dashboard/branch-manager/attendance/staff/report">
+            <Button variant="outline" size="md">
+              <FileSpreadsheet className="h-4 w-4 text-primary" />
+              Monthly Report
+            </Button>
+          </Link>
           <Button variant="outline" size="md" onClick={markAllPresent} disabled={attLoading || employees.length === 0}>
             <CheckCircle className="h-4 w-4 text-success" />
             Mark All Present
