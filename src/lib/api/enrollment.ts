@@ -24,6 +24,7 @@ import type {
   StudentGroupMember,
 } from "@/lib/types/student";
 import type { FrappeListResponse, FrappeSingleResponse } from "@/lib/types/api";
+import { isCrashCourseStudentGroup } from "@/lib/utils/studentGroupUtils";
 
 // ─────────────────────────────────────────────────────────────
 // Program Enrollment
@@ -266,6 +267,7 @@ export async function getStudentGroups(params?: {
   batch?: string;           // Batch code e.g. "CHL-25"
   academic_year?: string;
   custom_subject?: string;  // Subject filter e.g. "Physics"
+  excludeCrashCourse?: boolean;
   limit_page_length?: number;
 }): Promise<FrappeListResponse<StudentGroup>> {
   const filters: string[][] = [["group_based_on", "=", "Batch"]];
@@ -274,6 +276,7 @@ export async function getStudentGroups(params?: {
   if (params?.batch) filters.push(["batch", "=", params.batch]);
   if (params?.academic_year) filters.push(["academic_year", "=", params.academic_year]);
   if (params?.custom_subject) filters.push(["custom_subject", "=", params.custom_subject]);
+  if (params?.excludeCrashCourse) filters.push(["name", "not like", "CC-%"]);
 
   const query = new URLSearchParams({
     fields: JSON.stringify([
@@ -284,7 +287,13 @@ export async function getStudentGroups(params?: {
     limit_page_length: String(params?.limit_page_length ?? 200),
   });
 
-  const { data } = await apiClient.get(`/resource/Student Group?${query}`);
+  const { data } = await apiClient.get<FrappeListResponse<StudentGroup>>(`/resource/Student Group?${query}`);
+  if (params?.excludeCrashCourse) {
+    return {
+      ...data,
+      data: (data.data ?? []).filter((g) => !isCrashCourseStudentGroup(g)),
+    };
+  }
   return data;
 }
 

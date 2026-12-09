@@ -364,10 +364,11 @@ function SubjectAdmitPageContent() {
 
   // ── HSS Programs available at selected branch ─────────────────
   const { data: branchGroupsRes, isFetching: loadingBranchPrograms } = useQuery({
-    queryKey: ["branch-programs", selectedBranch],
+    queryKey: ["branch-programs", selectedBranch, "exclude-cc"],
     queryFn: () =>
       getStudentGroups({
         custom_branch: selectedBranch,
+        excludeCrashCourse: true,
         limit_page_length: 200,
       }),
     enabled: !!selectedBranch,
@@ -395,12 +396,13 @@ function SubjectAdmitPageContent() {
 
   // ── Student groups for selected branch+program ──
   const { data: studentGroupsRes } = useQuery({
-    queryKey: ["student-groups", selectedBranch, selectedProgram],
+    queryKey: ["student-groups", selectedBranch, selectedProgram, "exclude-cc"],
     queryFn: () =>
       getStudentGroups({
         custom_branch: selectedBranch,
         program: selectedProgram,
-        limit_page_length: 20,
+        excludeCrashCourse: true,
+        limit_page_length: 50,
       }),
     enabled: !!(selectedBranch && selectedProgram),
     staleTime: 30_000,

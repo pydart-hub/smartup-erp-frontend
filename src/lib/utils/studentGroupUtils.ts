@@ -52,6 +52,24 @@ export function isSubjectWiseStudentGroup(studentGroup: string): boolean {
 }
 
 /**
+ * Detect if a student group represents a Crash Course batch,
+ * e.g. "CC-2026-10-FTK-B1" or "Crash Course 10th Thoppumpady - Batch 1".
+ */
+export function isCrashCourseStudentGroup(
+  group: string | { name?: string | null; student_group_name?: string | null } | null | undefined,
+): boolean {
+  if (!group) return false;
+  if (typeof group === "string") {
+    const trimmed = group.trim();
+    return /^cc-/i.test(trimmed) || /crash[\s_-]*course/i.test(trimmed);
+  }
+  return (
+    isCrashCourseStudentGroup(group.name) ||
+    isCrashCourseStudentGroup(group.student_group_name)
+  );
+}
+
+/**
  * Check if a student group is a canonical whole-class batch group
  * (i.e. neither One-to-One nor Subject-wise).
  */
