@@ -23,6 +23,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole, STAFF_ROLES } from "@/lib/utils/apiAuth";
 import { generateInstalmentSchedule, generateInstalmentDueDates, buildFeeConfigKey } from "@/lib/utils/feeSchedule";
+import {
+  isCrashCourseStudentGroup,
+  isOneToOneStudentGroup,
+  isSubjectWiseStudentGroup,
+} from "@/lib/utils/studentGroupUtils";
 import { generateToken } from "@/lib/utils/invoiceToken";
 import { sendTemplate } from "@/lib/utils/whatsapp";
 import { buildInvoiceGenerated } from "@/lib/utils/whatsappTemplates";
@@ -190,11 +195,28 @@ export async function POST(request: NextRequest) {
     // PHASE 1: CLOSE OLD BRANCH
     // ════════════════════════════════════════════════════════════
 
-    // ── Pre-step: Clear old link references on transfer record ──
+    // ── Pre-step: Collect PE/SO refs & clear old link references on ALL transfer records ──
     // Frappe won't let us delete docs that are linked from other records,
-    // so we clear old_sales_order and old_program_enrollment first.
-    step("Pre-step: Clearing old link references on ALL transfer records");
-    // Clear links on the current transfer
+    // so we clear old_sales_order / old_program_enrollment (and any prior
+    // transfer's new_sales_order / new_program_enrollment pointing to the
+    // docs being deleted) before Phase 1 cleanup.
+    const oldSOName = transfer.old_sales_order || "";
+    const peNamesToDelete = new Set<string>();
+    if (transfer.old_program_enrollment) {
+      peNamesToDelete.add(transfer.old_program_enrollment);
+    }
+    try {
+      const livePEs = await frappeList(
+        "Program Enrollment",
+        [["student", "=", transfer.student]],
+        ["name", "docstatus"],
+      );
+      for (const pe of livePEs) peNamesToDelete.add(pe.name);
+    } catch (err) {
+      step(`  WARNING: Could not list PEs for student: ${err}`);
+    }
+
+    step("Pre-step: Clearing link references on ALL transfer records");
     await frappePut(
       `/api/resource/Student Branch Transfer/${encodeURIComponent(transferId)}`,
       {
@@ -202,31 +224,34 @@ export async function POST(request: NextRequest) {
         old_program_enrollment: "",
       },
     );
-    // Also clear links on any OTHER transfer records referencing the same SO or PE
-    if (transfer.old_sales_order || transfer.old_program_enrollment) {
-      const otherTransfers = await frappeList(
-        "Student Branch Transfer",
-        [["student", "=", transfer.student], ["name", "!=", transferId]],
-        ["name", "old_sales_order", "old_program_enrollment"],
-      );
-      for (const ot of otherTransfers) {
-        const updates: Record<string, string> = {};
-        if (ot.old_sales_order === transfer.old_sales_order && transfer.old_sales_order) {
-          updates.old_sales_order = "";
-        }
-        if (ot.old_program_enrollment === transfer.old_program_enrollment && transfer.old_program_enrollment) {
-          updates.old_program_enrollment = "";
-        }
-        if (Object.keys(updates).length > 0) {
-          try {
-            await frappePut(
-              `/api/resource/Student Branch Transfer/${encodeURIComponent(ot.name)}`,
-              updates,
-            );
-            step(`  Cleared links on related transfer ${ot.name}`);
-          } catch (err) {
-            step(`  WARNING: Could not clear links on ${ot.name}: ${err}`);
-          }
+    const otherTransfers = await frappeList(
+      "Student Branch Transfer",
+      [["student", "=", transfer.student], ["name", "!=", transferId]],
+      ["name", "old_sales_order", "new_sales_order", "old_program_enrollment", "new_program_enrollment"],
+    );
+    for (const ot of otherTransfers) {
+      const updates: Record<string, string> = {};
+      if (oldSOName && ot.old_sales_order === oldSOName) {
+        updates.old_sales_order = "";
+      }
+      if (oldSOName && ot.new_sales_order === oldSOName) {
+        updates.new_sales_order = "";
+      }
+      if (ot.old_program_enrollment && peNamesToDelete.has(ot.old_program_enrollment)) {
+        updates.old_program_enrollment = "";
+      }
+      if (ot.new_program_enrollment && peNamesToDelete.has(ot.new_program_enrollment)) {
+        updates.new_program_enrollment = "";
+      }
+      if (Object.keys(updates).length > 0) {
+        try {
+          await frappePut(
+            `/api/resource/Student Branch Transfer/${encodeURIComponent(ot.name)}`,
+            updates,
+          );
+          step(`  Cleared links on related transfer ${ot.name} (${Object.keys(updates).join(", ")})`);
+        } catch (err) {
+          step(`  WARNING: Could not clear links on ${ot.name}: ${err}`);
         }
       }
     }
@@ -317,7 +342,6 @@ export async function POST(request: NextRequest) {
 
     // ── Step 2: Cancel & delete old Sales Order ──
     step("Step 2: Cancelling & deleting old Sales Order");
-    const oldSOName = transfer.old_sales_order;
     let newSORef = "";
     if (oldSOName) {
       try {
@@ -375,25 +399,9 @@ export async function POST(request: NextRequest) {
     }
 
     // ── Steps 4 & 5: Cancel & delete ALL Program Enrollments for this student ──
-    // Collects PEs from TWO sources to handle retry scenarios:
-    //   a) transfer.old_program_enrollment (may be empty if cleared by a prior run's Pre-step)
-    //   b) Direct live lookup — finds any orphaned PEs from previous partial executions
+    // Uses peNamesToDelete collected in Pre-step (covers both old_program_enrollment
+    // and any orphaned/prior PEs found via live lookup).
     step("Step 4: Cancelling & deleting all Program Enrollments for student");
-    const peNamesToDelete = new Set<string>();
-    if (transfer.old_program_enrollment) {
-      peNamesToDelete.add(transfer.old_program_enrollment);
-    }
-    // Direct lookup — catches orphaned PEs when old_program_enrollment link was already cleared
-    try {
-      const livePEs = await frappeList(
-        "Program Enrollment",
-        [["student", "=", transfer.student]],
-        ["name", "docstatus"],
-      );
-      for (const pe of livePEs) peNamesToDelete.add(pe.name);
-    } catch (err) {
-      step(`  WARNING: Could not list PEs for student: ${err}`);
-    }
     step(`  Found ${peNamesToDelete.size} PE(s) to clean up: ${[...peNamesToDelete].join(", ") || "none"}`);
 
     step("Step 5: Cancelling & deleting old Program Enrollment");
@@ -456,21 +464,38 @@ export async function POST(request: NextRequest) {
     step(`  Student.custom_branch → ${transfer.to_branch} (${newAbbr})`);
 
     // ── Step 7a: Find new branch batch (needed before PE creation) ──
+    // Exclude Crash Course, One-to-One, Subject-wise, disabled, and batchless groups
+    // so we never pick e.g. CC-2026-10-THP-B1 (batch: null) which causes Course Enrollment
+    // MandatoryError on custom_batch_name when submitting Program Enrollment.
     step("Step 7: Finding new branch batch");
+    const sgFilters: (string | number)[][] = [
+      ["group_based_on", "=", "Batch"],
+      ["custom_branch", "=", transfer.to_branch],
+      ["program", "=", transfer.program],
+      ["disabled", "=", 0],
+    ];
+    if (transfer.academic_year) {
+      sgFilters.push(["academic_year", "=", transfer.academic_year]);
+    }
     const newGroupsList = await frappeList(
       "Student Group",
-      [
-        ["group_based_on", "=", "Batch"],
-        ["custom_branch", "=", transfer.to_branch],
-        ["program", "=", transfer.program],
-      ],
+      sgFilters,
       ["name", "student_group_name", "batch", "max_strength"],
+      { order_by: "student_group_name asc", limit: 100 },
+    );
+
+    const eligibleGroups = newGroupsList.filter(
+      (g: { name: string; student_group_name?: string; batch?: string | null }) =>
+        !isCrashCourseStudentGroup(g) &&
+        !isOneToOneStudentGroup(g.name) &&
+        !isSubjectWiseStudentGroup(g.name) &&
+        Boolean(g.batch),
     );
 
     let assignedBatch = "";
     let assignedBatchCode = "";
     let batchFound = false;
-    for (const g of newGroupsList) {
+    for (const g of eligibleGroups) {
       // Fetch full doc to get child table (students)
       const groupDoc = await frappeGet(
         `/api/resource/Student Group/${encodeURIComponent(g.name)}`,
@@ -486,7 +511,27 @@ export async function POST(request: NextRequest) {
       }
     }
     if (!batchFound) {
-      step("  WARNING: No available batch at new branch");
+      // Even if all regular batches are full, preserve a valid Student Batch Name
+      // so PE submission & Course Enrollment custom_batch_name validation still succeed.
+      if (eligibleGroups.length > 0 && eligibleGroups[0].batch) {
+        assignedBatchCode = eligibleGroups[0].batch;
+      } else {
+        const branchPrefix = (transfer.to_branch || "").replace(/^Smart Up\s+/i, "").trim();
+        const ayParts = (transfer.academic_year || "").split("-");
+        const yyRange = ayParts.length === 2
+          ? `${ayParts[0].slice(-2)}-${ayParts[1].slice(-2)}`
+          : "";
+        if (branchPrefix && yyRange) {
+          const candidateBatch = `${branchPrefix} ${yyRange}`;
+          try {
+            const batchDoc = await frappeGet(
+              `/api/resource/Student Batch Name/${encodeURIComponent(candidateBatch)}`,
+            );
+            if (batchDoc?.name) assignedBatchCode = batchDoc.name;
+          } catch { /* ignore if not found */ }
+        }
+      }
+      step(`  WARNING: No available batch with free capacity at new branch (batch code fallback: ${assignedBatchCode || "none"})`);
     }
 
     // ── Step 7b: Create new Program Enrollment (draft) ──
@@ -582,25 +627,27 @@ export async function POST(request: NextRequest) {
       newPEName = newPE.name;
       step(`  Created PE draft ${newPEName}`);
 
-      // Patch auto-created Course Enrollments with custom_batch_name
-      if (assignedBatch) {
-        step("  Patching Course Enrollments with batch name");
+      // Patch any existing draft Course Enrollments with Student Batch Name (if present)
+      if (assignedBatchCode) {
         const autoCEs = await frappeList(
           "Course Enrollment",
           [["program_enrollment", "=", newPEName]],
           ["name"],
         );
-        for (const ce of autoCEs) {
-          try {
-            await frappePut(
-              `/api/resource/Course Enrollment/${encodeURIComponent(ce.name)}`,
-              { custom_batch_name: assignedBatch },
-            );
-          } catch (ceErr) {
-            step(`  WARNING: Could not set custom_batch_name on ${ce.name}: ${ceErr}`);
+        if (autoCEs.length > 0) {
+          step("  Patching Course Enrollments with Student Batch Name");
+          for (const ce of autoCEs) {
+            try {
+              await frappePut(
+                `/api/resource/Course Enrollment/${encodeURIComponent(ce.name)}`,
+                { custom_batch_name: assignedBatchCode },
+              );
+            } catch (ceErr) {
+              step(`  WARNING: Could not set custom_batch_name on ${ce.name}: ${ceErr}`);
+            }
           }
+          step(`  Patched ${autoCEs.length} Course Enrollments`);
         }
-        step(`  Patched ${autoCEs.length} Course Enrollments`);
       }
 
       // Submit the PE

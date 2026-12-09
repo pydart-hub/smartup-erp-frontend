@@ -8,7 +8,7 @@ import {
   Calendar, CheckCircle, XCircle, Clock, Users, Save,
   Loader2, School, ChevronRight, ArrowLeft, BarChart3,
   BookOpen, ChevronDown, GraduationCap, FileSpreadsheet,
-  FileText, ClipboardList, Eye,
+  FileText, ClipboardList, Eye, Zap,
 } from "lucide-react";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +25,7 @@ import { useAuth } from "@/lib/hooks/useAuth";
 import { useAcademicYearStore } from "@/lib/stores/academicYearStore";
 import apiClient from "@/lib/api/client";
 import { ATTENDANCE_STATUSES } from "@/lib/utils/constants";
+import { isCrashCourseStudentGroup, isOneToOneStudentGroup } from "@/lib/utils/studentGroupUtils";
 
 type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
@@ -138,9 +139,10 @@ export default function AttendancePage() {
     [batches]
   );
 
-  // ── O2O student groups ──
+  // ── O2O / Subject-Wise / Crash Course section toggles ──
   const [subjectExpanded, setSubjectExpanded] = useState(true);
   const [o2oExpanded, setO2oExpanded] = useState(true);
+  const [crashCourseExpanded, setCrashCourseExpanded] = useState(true);
   const { data: o2oGroupRes } = useQuery({
     queryKey: ["o2o-groups-attendance", defaultCompany],
     queryFn: () => getStudentGroups({ branch: defaultCompany || undefined, oneToOneOnly: true }),
@@ -266,24 +268,51 @@ export default function AttendancePage() {
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [branchAttendanceRes, batchMembersMap, batches, batchMap, branchSchedulesRes, o2oGroups, selectedDate]);
 
-  // Subject group names — batches that have custom_subject set
+  // Classify groups into disjoint buckets: Regular -> Subject-Wise -> One to One -> Crash Course
+  const crashCourseGroupNames = useMemo(
+    () => new Set(batches.filter((b: Batch) => isCrashCourseStudentGroup(b)).map((b: Batch) => b.name)),
+    [batches],
+  );
   const subjectGroupNames = useMemo(
-    () => new Set(batches.filter((b: Batch) => !!b.custom_subject).map((b: Batch) => b.name)),
+    () =>
+      new Set(
+        batches
+          .filter((b: Batch) => !!b.custom_subject && !isCrashCourseStudentGroup(b))
+          .map((b: Batch) => b.name),
+      ),
     [batches],
   );
 
-  // Split into regular / subject-wise / O2O
+  const isO2OSummary = useCallback(
+    (c: ClassSummary) => o2oGroupNames.has(c.name) || isOneToOneStudentGroup(c.name),
+    [o2oGroupNames],
+  );
+  const isCrashCourseSummary = useCallback(
+    (c: ClassSummary) =>
+      crashCourseGroupNames.has(c.name) ||
+      isCrashCourseStudentGroup(c.name) ||
+      isCrashCourseStudentGroup(c.displayName),
+    [crashCourseGroupNames],
+  );
+
   const classSummaries = useMemo(
-    () => allSummaries.filter((c) => !o2oGroupNames.has(c.name) && !subjectGroupNames.has(c.name)),
-    [allSummaries, o2oGroupNames, subjectGroupNames],
+    () =>
+      allSummaries.filter(
+        (c) => !isO2OSummary(c) && !subjectGroupNames.has(c.name) && !isCrashCourseSummary(c),
+      ),
+    [allSummaries, isO2OSummary, subjectGroupNames, isCrashCourseSummary],
   );
   const subjectSummaries = useMemo(
-    () => allSummaries.filter((c) => subjectGroupNames.has(c.name)),
-    [allSummaries, subjectGroupNames],
+    () => allSummaries.filter((c) => !isO2OSummary(c) && subjectGroupNames.has(c.name)),
+    [allSummaries, isO2OSummary, subjectGroupNames],
   );
   const o2oSummaries = useMemo(
-    () => allSummaries.filter((c) => o2oGroupNames.has(c.name)),
-    [allSummaries, o2oGroupNames],
+    () => allSummaries.filter((c) => isO2OSummary(c)),
+    [allSummaries, isO2OSummary],
+  );
+  const crashCourseSummaries = useMemo(
+    () => allSummaries.filter((c) => !isO2OSummary(c) && isCrashCourseSummary(c)),
+    [allSummaries, isO2OSummary, isCrashCourseSummary],
   );
 
   // Overall totals (all groups including O2O)
@@ -808,434 +837,75 @@ export default function AttendancePage() {
               </Card>
             </div>
 
-            {/* Class-wise Cards */}
+            {/* Categorized Student Groups: Regular -> (Subject-Wise) -> One to One -> Crash Course */}
             {classWiseLoading ? (
               <GifLoader />
-            ) : classSummaries.length === 0 ? (
+            ) : allSummaries.length === 0 ? (
               <div className="text-center py-16 text-text-secondary text-sm">
                 No batches found. Create batches to start tracking attendance.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {classSummaries.map((cls, index) => {
-                  const hasData = cls.total > 0;
-                  return (
-                    <motion.div
-                      key={cls.name}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: index * 0.04 }}
-                    >
-                      <Card
-                        className="cursor-pointer hover:shadow-card-hover hover:border-primary/20 transition-all group"
-                        onClick={() => openClassAttendance(cls.name)}
-                      >
-                        <CardContent className="p-5">
-                          <div className="flex items-center justify-between mb-4">
-                            <div className="flex items-center gap-2">
-                              <div className="w-9 h-9 rounded-[10px] bg-brand-wash flex items-center justify-center">
-                                <School className="h-4 w-4 text-primary" />
-                              </div>
-                              <div>
-                                <h3 className="font-semibold text-text-primary text-sm">
-                                  {cls.displayName}
-                                </h3>
-                                <p className="text-[11px] text-text-tertiary font-mono">{cls.name}</p>
-                              </div>
-                            </div>
-                            <ChevronRight className="h-4 w-4 text-text-tertiary group-hover:text-primary transition-colors" />
-                          </div>
+              <div className="space-y-6">
+                {/* 1. Regular Student Groups */}
+                {classSummaries.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {classSummaries.map((cls, index) => (
+                      <AttendanceGroupCard
+                        key={cls.name}
+                        cls={cls}
+                        index={index}
+                        theme="primary"
+                        icon={School}
+                        onOpen={openClassAttendance}
+                      />
+                    ))}
+                  </div>
+                )}
 
-                          {hasData ? (
-                            <>
-                              {/* Progress bar */}
-                              <div className="w-full h-2 bg-app-bg rounded-full overflow-hidden mb-3">
-                                <div className="h-full flex">
-                                  <div
-                                    className="bg-success transition-all"
-                                    style={{ width: `${(cls.present / cls.total) * 100}%` }}
-                                  />
-                                  <div
-                                    className="bg-warning transition-all"
-                                    style={{ width: `${(cls.late / cls.total) * 100}%` }}
-                                  />
-                                  <div
-                                    className="bg-error transition-all"
-                                    style={{ width: `${(cls.absent / cls.total) * 100}%` }}
-                                  />
-                                  <div
-                                    className="bg-sky-400 transition-all"
-                                    style={{ width: `${(cls.notEnrolled / cls.total) * 100}%` }}
-                                  />
-                                </div>
-                              </div>
+                {/* Subject-Wise Classes */}
+                {subjectSummaries.length > 0 && (
+                  <CollapsibleGroupSection
+                    title="Subject-Wise Classes"
+                    subtitle={`${subjectSummaries.length} group${subjectSummaries.length !== 1 ? "s" : ""}`}
+                    summaries={subjectSummaries}
+                    expanded={subjectExpanded}
+                    onToggle={() => setSubjectExpanded((v) => !v)}
+                    theme="indigo"
+                    headerIcon={BookOpen}
+                    cardIcon={BookOpen}
+                    onOpen={openClassAttendance}
+                  />
+                )}
 
-                              {/* Stats row */}
-                              <div className="flex items-center justify-between text-xs">
-                                <div className="flex items-center gap-3">
-                                  <span className="flex items-center gap-1 text-success font-medium">
-                                    <CheckCircle className="h-3 w-3" /> {cls.present}
-                                  </span>
-                                  <span className="flex items-center gap-1 text-error font-medium">
-                                    <XCircle className="h-3 w-3" /> {cls.absent}
-                                  </span>
-                                  {cls.late > 0 && (
-                                    <span className="flex items-center gap-1 text-warning font-medium">
-                                      <Clock className="h-3 w-3" /> {cls.late}
-                                    </span>
-                                  )}
-                                  {cls.notEnrolled > 0 && (
-                                    <span className="flex items-center gap-1 text-sky-700 font-medium">
-                                      <Users className="h-3 w-3" /> {cls.notEnrolled}
-                                    </span>
-                                  )}
-                                </div>
-                                <Badge
-                                  variant={cls.percentage >= 80 ? "success" : cls.percentage >= 60 ? "warning" : "error"}
-                                  className="text-[10px]"
-                                >
-                                  {cls.percentage}%
-                                </Badge>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-center py-3">
-                              <p className="text-xs text-text-tertiary">Not marked yet</p>
-                              {cls.sessionCount > 0 ? (
-                                <p className="text-[11px] text-primary font-medium mt-1">
-                                  {cls.sessionCount} session{cls.sessionCount > 1 ? "s" : ""} scheduled
-                                </p>
-                              ) : (
-                                <p className="text-[11px] text-primary font-medium mt-1">Click to mark attendance</p>
-                              )}
-                            </div>
-                          )}
+                {/* 2. One to One */}
+                {o2oSummaries.length > 0 && (
+                  <CollapsibleGroupSection
+                    title="One to One"
+                    subtitle={`${o2oSummaries.length} student${o2oSummaries.length !== 1 ? "s" : ""}`}
+                    summaries={o2oSummaries}
+                    expanded={o2oExpanded}
+                    onToggle={() => setO2oExpanded((v) => !v)}
+                    theme="amber"
+                    headerIcon={Users}
+                    cardIcon={GraduationCap}
+                    onOpen={openClassAttendance}
+                  />
+                )}
 
-                          <div className="mt-4 flex gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="flex-1"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openClassAttendance(cls.name, "mark");
-                              }}
-                            >
-                              <ClipboardList className="h-3.5 w-3.5" />
-                              Mark
-                            </Button>
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              className="flex-1"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openClassAttendance(cls.name, "report");
-                              }}
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Report
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Subject-Wise Classes collapsible section */}
-            {subjectSummaries.length > 0 && (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setSubjectExpanded((v) => !v)}
-                  className="w-full text-left"
-                >
-                  <Card className="hover:shadow-card-hover hover:border-primary/20 transition-all">
-                    <CardContent className="p-5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-[10px] bg-indigo-50 flex items-center justify-center">
-                            <BookOpen className="h-4 w-4 text-indigo-600" />
-                          </div>
-                          <div>
-                            <h3 className="font-semibold text-text-primary text-sm">Subject-Wise Classes</h3>
-                            <p className="text-[11px] text-text-tertiary">{subjectSummaries.length} group{subjectSummaries.length !== 1 ? "s" : ""}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {subjectSummaries.some((s) => s.total > 0) && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="flex items-center gap-1 text-success font-medium">
-                                <CheckCircle className="h-3 w-3" />{subjectSummaries.reduce((s, c) => s + c.present, 0)}
-                              </span>
-                              <span className="flex items-center gap-1 text-error font-medium">
-                                <XCircle className="h-3 w-3" />{subjectSummaries.reduce((s, c) => s + c.absent, 0)}
-                              </span>
-                            </div>
-                          )}
-                          <ChevronDown className={`h-4 w-4 text-text-tertiary transition-transform ${subjectExpanded ? "rotate-180" : ""}`} />
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </button>
-
-                <AnimatePresence>
-                  {subjectExpanded && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pl-2 border-l-2 border-indigo-200">
-                        {subjectSummaries.map((cls, index) => {
-                          const hasData = cls.total > 0;
-                          return (
-                            <motion.div
-                              key={cls.name}
-                              initial={{ opacity: 0, y: 8 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: index * 0.04 }}
-                            >
-                              <Card
-                                className="cursor-pointer hover:shadow-card-hover hover:border-indigo-400/40 transition-all group"
-                                onClick={() => openClassAttendance(cls.name)}
-                              >
-                                <CardContent className="p-5">
-                                  <div className="flex items-center justify-between mb-4">
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-9 h-9 rounded-[10px] bg-indigo-50 flex items-center justify-center">
-                                        <BookOpen className="h-4 w-4 text-indigo-600" />
-                                      </div>
-                                      <div>
-                                        <h3 className="font-semibold text-text-primary text-sm leading-tight">
-                                          {cls.displayName}
-                                        </h3>
-                                        <p className="text-[10px] text-text-tertiary font-mono truncate max-w-[140px]">{cls.name}</p>
-                                      </div>
-                                    </div>
-                                    <ChevronRight className="h-4 w-4 text-text-tertiary group-hover:text-indigo-600 transition-colors shrink-0" />
-                                  </div>
-
-                                  {hasData ? (
-                                    <>
-                                      <div className="w-full h-2 bg-app-bg rounded-full overflow-hidden mb-3">
-                                        <div className="h-full flex">
-                                          <div className="bg-success transition-all" style={{ width: `${(cls.present / cls.total) * 100}%` }} />
-                                          <div className="bg-warning transition-all" style={{ width: `${(cls.late / cls.total) * 100}%` }} />
-                                          <div className="bg-error transition-all" style={{ width: `${(cls.absent / cls.total) * 100}%` }} />
-                                        <div className="bg-sky-400 transition-all" style={{ width: `${(cls.notEnrolled / cls.total) * 100}%` }} />
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center justify-between text-xs">
-                                        <div className="flex items-center gap-3">
-                                          <span className="flex items-center gap-1 text-success font-medium"><CheckCircle className="h-3 w-3" />{cls.present}</span>
-                                          <span className="flex items-center gap-1 text-error font-medium"><XCircle className="h-3 w-3" />{cls.absent}</span>
-                                          {cls.late > 0 && <span className="flex items-center gap-1 text-warning font-medium"><Clock className="h-3 w-3" />{cls.late}</span>}
-                                          {cls.notEnrolled > 0 && <span className="flex items-center gap-1 text-sky-700 font-medium"><Users className="h-3 w-3" />{cls.notEnrolled}</span>}
-                                        </div>
-                                        <Badge variant={cls.percentage >= 80 ? "success" : cls.percentage >= 60 ? "warning" : "error"} className="text-[10px]">
-                                          {cls.percentage}%
-                                        </Badge>
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <div className="text-center py-3">
-                                      <p className="text-xs text-text-tertiary">Not marked yet</p>
-                                      <p className="text-[11px] text-indigo-600 font-medium mt-1">
-                                        {cls.sessionCount > 0 ? `${cls.sessionCount} session${cls.sessionCount > 1 ? "s" : ""} scheduled` : "Click to mark attendance"}
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  <div className="mt-4 flex gap-2">
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      className="flex-1"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openClassAttendance(cls.name, "mark");
-                                      }}
-                                    >
-                                      <ClipboardList className="h-3.5 w-3.5" />
-                                      Mark
-                                    </Button>
-                                    <Button
-                                      variant="primary"
-                                      size="sm"
-                                      className="flex-1"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openClassAttendance(cls.name, "report");
-                                      }}
-                                    >
-                                      <Eye className="h-3.5 w-3.5" />
-                                      Report
-                                    </Button>
-                                  </div>
-                                </CardContent>
-                              </Card>
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )}
-
-            {/* One-to-One collapsible section */}
-            {o2oGroups.length > 0 && (
-              <div className="space-y-3">
-                {/* O2O header card */}
-                <button
-                  type="button"
-                  onClick={() => setO2oExpanded((v) => !v)}
-                  className="w-full text-left"
-                >
-                  <Card className="hover:shadow-card-hover hover:border-primary/20 transition-all">
-                    <CardContent className="p-5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-[10px] bg-amber-50 flex items-center justify-center">
-                            <Users className="h-4 w-4 text-amber-600" />
-                          </div>
-                          <div>
-                            <h3 className="font-semibold text-text-primary text-sm">One to One</h3>
-                            <p className="text-[11px] text-text-tertiary">{o2oGroups.length} student{o2oGroups.length !== 1 ? "s" : ""}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {o2oSummaries.some((s) => s.total > 0) && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="flex items-center gap-1 text-success font-medium">
-                                <CheckCircle className="h-3 w-3" />{o2oSummaries.reduce((s, c) => s + c.present, 0)}
-                              </span>
-                              <span className="flex items-center gap-1 text-error font-medium">
-                                <XCircle className="h-3 w-3" />{o2oSummaries.reduce((s, c) => s + c.absent, 0)}
-                              </span>
-                            </div>
-                          )}
-                          <ChevronDown className={`h-4 w-4 text-text-tertiary transition-transform ${o2oExpanded ? "rotate-180" : ""}`} />
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </button>
-
-                {/* O2O student cards */}
-                <AnimatePresence>
-                  {o2oExpanded && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pl-2 border-l-2 border-amber-200">
-                        {o2oSummaries.map((cls, index) => {
-                          const hasData = cls.total > 0;
-                          return (
-                            <motion.div
-                              key={cls.name}
-                              initial={{ opacity: 0, y: 8 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: index * 0.04 }}
-                            >
-                              <Card
-                                className="cursor-pointer hover:shadow-card-hover hover:border-amber-400/40 transition-all group"
-                                onClick={() => openClassAttendance(cls.name)}
-                              >
-                                <CardContent className="p-5">
-                                  <div className="flex items-center justify-between mb-4">
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-9 h-9 rounded-[10px] bg-amber-50 flex items-center justify-center">
-                                        <GraduationCap className="h-4 w-4 text-amber-600" />
-                                      </div>
-                                      <div>
-                                        <h3 className="font-semibold text-text-primary text-sm leading-tight">
-                                          {cls.displayName}
-                                        </h3>
-                                        <p className="text-[10px] text-text-tertiary font-mono truncate max-w-[140px]">{cls.name}</p>
-                                      </div>
-                                    </div>
-                                    <ChevronRight className="h-4 w-4 text-text-tertiary group-hover:text-amber-600 transition-colors shrink-0" />
-                                  </div>
-
-                                  {hasData ? (
-                                    <>
-                                      <div className="w-full h-2 bg-app-bg rounded-full overflow-hidden mb-3">
-                                        <div className="h-full flex">
-                                          <div className="bg-success transition-all" style={{ width: `${(cls.present / cls.total) * 100}%` }} />
-                                          <div className="bg-warning transition-all" style={{ width: `${(cls.late / cls.total) * 100}%` }} />
-                                          <div className="bg-error transition-all" style={{ width: `${(cls.absent / cls.total) * 100}%` }} />
-                                        <div className="bg-sky-400 transition-all" style={{ width: `${(cls.notEnrolled / cls.total) * 100}%` }} />
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center justify-between text-xs">
-                                        <div className="flex items-center gap-3">
-                                          <span className="flex items-center gap-1 text-success font-medium"><CheckCircle className="h-3 w-3" />{cls.present}</span>
-                                          <span className="flex items-center gap-1 text-error font-medium"><XCircle className="h-3 w-3" />{cls.absent}</span>
-                                          {cls.late > 0 && <span className="flex items-center gap-1 text-warning font-medium"><Clock className="h-3 w-3" />{cls.late}</span>}
-                                          {cls.notEnrolled > 0 && <span className="flex items-center gap-1 text-sky-700 font-medium"><Users className="h-3 w-3" />{cls.notEnrolled}</span>}
-                                        </div>
-                                        <Badge variant={cls.percentage >= 80 ? "success" : cls.percentage >= 60 ? "warning" : "error"} className="text-[10px]">
-                                          {cls.percentage}%
-                                        </Badge>
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <div className="text-center py-3">
-                                      <p className="text-xs text-text-tertiary">Not marked yet</p>
-                                      <p className="text-[11px] text-amber-600 font-medium mt-1">
-                                        {cls.sessionCount > 0 ? `${cls.sessionCount} session${cls.sessionCount > 1 ? "s" : ""} scheduled` : "Click to mark attendance"}
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  <div className="mt-4 flex gap-2">
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      className="flex-1"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openClassAttendance(cls.name, "mark");
-                                      }}
-                                    >
-                                      <ClipboardList className="h-3.5 w-3.5" />
-                                      Mark
-                                    </Button>
-                                    <Button
-                                      variant="primary"
-                                      size="sm"
-                                      className="flex-1"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openClassAttendance(cls.name, "report");
-                                      }}
-                                    >
-                                      <Eye className="h-3.5 w-3.5" />
-                                      Report
-                                    </Button>
-                                  </div>
-                                </CardContent>
-                              </Card>
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {/* 3. Crash Course (Last) */}
+                {crashCourseSummaries.length > 0 && (
+                  <CollapsibleGroupSection
+                    title="Crash Course"
+                    subtitle={`${crashCourseSummaries.length} batch${crashCourseSummaries.length !== 1 ? "es" : ""}`}
+                    summaries={crashCourseSummaries}
+                    expanded={crashCourseExpanded}
+                    onToggle={() => setCrashCourseExpanded((v) => !v)}
+                    theme="violet"
+                    headerIcon={Zap}
+                    cardIcon={Zap}
+                    onOpen={openClassAttendance}
+                  />
+                )}
               </div>
             )}
 
@@ -1797,5 +1467,263 @@ export default function AttendancePage() {
         )}
       </AnimatePresence>
     </motion.div>
+  );
+}
+
+type GroupCardTheme = "primary" | "indigo" | "amber" | "violet";
+
+const GROUP_THEME_STYLES: Record<
+  GroupCardTheme,
+  {
+    iconBg: string;
+    iconText: string;
+    cardHover: string;
+    chevronHover: string;
+    promptText: string;
+    sectionBorder: string;
+  }
+> = {
+  primary: {
+    iconBg: "bg-brand-wash",
+    iconText: "text-primary",
+    cardHover: "hover:border-primary/20",
+    chevronHover: "group-hover:text-primary",
+    promptText: "text-primary",
+    sectionBorder: "border-primary/20",
+  },
+  indigo: {
+    iconBg: "bg-indigo-50",
+    iconText: "text-indigo-600",
+    cardHover: "hover:border-indigo-400/40",
+    chevronHover: "group-hover:text-indigo-600",
+    promptText: "text-indigo-600",
+    sectionBorder: "border-indigo-200",
+  },
+  amber: {
+    iconBg: "bg-amber-50",
+    iconText: "text-amber-600",
+    cardHover: "hover:border-amber-400/40",
+    chevronHover: "group-hover:text-amber-600",
+    promptText: "text-amber-600",
+    sectionBorder: "border-amber-200",
+  },
+  violet: {
+    iconBg: "bg-violet-50",
+    iconText: "text-violet-600",
+    cardHover: "hover:border-violet-400/40",
+    chevronHover: "group-hover:text-violet-600",
+    promptText: "text-violet-600",
+    sectionBorder: "border-violet-200",
+  },
+};
+
+function AttendanceGroupCard({
+  cls,
+  index,
+  theme,
+  icon: Icon,
+  onOpen,
+}: {
+  cls: ClassSummary;
+  index: number;
+  theme: GroupCardTheme;
+  icon: React.ComponentType<{ className?: string }>;
+  onOpen: (batchId: string, tab?: "mark" | "report") => void;
+}) {
+  const hasData = cls.total > 0;
+  const styles = GROUP_THEME_STYLES[theme];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.04 }}
+    >
+      <Card
+        className={`cursor-pointer hover:shadow-card-hover ${styles.cardHover} transition-all group`}
+        onClick={() => onOpen(cls.name)}
+      >
+        <CardContent className="p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className={`w-9 h-9 rounded-[10px] ${styles.iconBg} flex items-center justify-center shrink-0`}>
+                <Icon className={`h-4 w-4 ${styles.iconText}`} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-text-primary text-sm leading-tight truncate">
+                  {cls.displayName}
+                </h3>
+                <p className="text-[11px] text-text-tertiary font-mono truncate">{cls.name}</p>
+              </div>
+            </div>
+            <ChevronRight className={`h-4 w-4 text-text-tertiary ${styles.chevronHover} transition-colors shrink-0`} />
+          </div>
+
+          {hasData ? (
+            <>
+              <div className="w-full h-2 bg-app-bg rounded-full overflow-hidden mb-3">
+                <div className="h-full flex">
+                  <div className="bg-success transition-all" style={{ width: `${(cls.present / cls.total) * 100}%` }} />
+                  <div className="bg-warning transition-all" style={{ width: `${(cls.late / cls.total) * 100}%` }} />
+                  <div className="bg-error transition-all" style={{ width: `${(cls.absent / cls.total) * 100}%` }} />
+                  <div className="bg-sky-400 transition-all" style={{ width: `${(cls.notEnrolled / cls.total) * 100}%` }} />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1 text-success font-medium">
+                    <CheckCircle className="h-3 w-3" /> {cls.present}
+                  </span>
+                  <span className="flex items-center gap-1 text-error font-medium">
+                    <XCircle className="h-3 w-3" /> {cls.absent}
+                  </span>
+                  {cls.late > 0 && (
+                    <span className="flex items-center gap-1 text-warning font-medium">
+                      <Clock className="h-3 w-3" /> {cls.late}
+                    </span>
+                  )}
+                  {cls.notEnrolled > 0 && (
+                    <span className="flex items-center gap-1 text-sky-700 font-medium">
+                      <Users className="h-3 w-3" /> {cls.notEnrolled}
+                    </span>
+                  )}
+                </div>
+                <Badge
+                  variant={cls.percentage >= 80 ? "success" : cls.percentage >= 60 ? "warning" : "error"}
+                  className="text-[10px]"
+                >
+                  {cls.percentage}%
+                </Badge>
+              </div>
+            </>
+          ) : (
+            <div className="text-center py-3">
+              <p className="text-xs text-text-tertiary">Not marked yet</p>
+              <p className={`text-[11px] ${styles.promptText} font-medium mt-1`}>
+                {cls.sessionCount > 0
+                  ? `${cls.sessionCount} session${cls.sessionCount > 1 ? "s" : ""} scheduled`
+                  : "Click to mark attendance"}
+              </p>
+            </div>
+          )}
+
+          <div className="mt-4 flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(cls.name, "mark");
+              }}
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              Mark
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(cls.name, "report");
+              }}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Report
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.div>
+  );
+}
+
+function CollapsibleGroupSection({
+  title,
+  subtitle,
+  summaries,
+  expanded,
+  onToggle,
+  theme,
+  headerIcon: HeaderIcon,
+  cardIcon,
+  onOpen,
+}: {
+  title: string;
+  subtitle: string;
+  summaries: ClassSummary[];
+  expanded: boolean;
+  onToggle: () => void;
+  theme: GroupCardTheme;
+  headerIcon: React.ComponentType<{ className?: string }>;
+  cardIcon: React.ComponentType<{ className?: string }>;
+  onOpen: (batchId: string, tab?: "mark" | "report") => void;
+}) {
+  const styles = GROUP_THEME_STYLES[theme];
+
+  return (
+    <div className="space-y-3">
+      <button type="button" onClick={onToggle} className="w-full text-left">
+        <Card className="hover:shadow-card-hover hover:border-primary/20 transition-all">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className={`w-9 h-9 rounded-[10px] ${styles.iconBg} flex items-center justify-center`}>
+                  <HeaderIcon className={`h-4 w-4 ${styles.iconText}`} />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-text-primary text-sm">{title}</h3>
+                  <p className="text-[11px] text-text-tertiary">{subtitle}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                {summaries.some((s) => s.total > 0) && (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="flex items-center gap-1 text-success font-medium">
+                      <CheckCircle className="h-3 w-3" />
+                      {summaries.reduce((s, c) => s + c.present, 0)}
+                    </span>
+                    <span className="flex items-center gap-1 text-error font-medium">
+                      <XCircle className="h-3 w-3" />
+                      {summaries.reduce((s, c) => s + c.absent, 0)}
+                    </span>
+                  </div>
+                )}
+                <ChevronDown
+                  className={`h-4 w-4 text-text-tertiary transition-transform ${expanded ? "rotate-180" : ""}`}
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </button>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pl-2 border-l-2 ${styles.sectionBorder}`}>
+              {summaries.map((cls, index) => (
+                <AttendanceGroupCard
+                  key={cls.name}
+                  cls={cls}
+                  index={index}
+                  theme={theme}
+                  icon={cardIcon}
+                  onOpen={onOpen}
+                />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

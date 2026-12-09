@@ -128,25 +128,94 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Calculate amount already paid
-    // Sum submitted Payment Entries (Receive) for this customer at old branch
+    // Sum submitted Payment Entries across ALL branches for this student's customer
+    // within the current Academic Year (so prior transfers don't wipe out paid credit).
     let amountAlreadyPaid = 0;
     if (studentDoc.customer) {
+      let ayStart = "";
+      let ayEnd = "";
+      if (academicYear) {
+        try {
+          const ayDoc = await frappeGet(
+            `/api/resource/Academic Year/${encodeURIComponent(academicYear)}?fields=["year_start_date","year_end_date"]`,
+          );
+          ayStart = ayDoc?.year_start_date || "";
+          ayEnd = ayDoc?.year_end_date || "";
+        } catch {
+          const ayMatch = academicYear.match(/^(\d{4})-(\d{4})$/);
+          if (ayMatch) {
+            ayStart = `${ayMatch[1]}-04-01`;
+            ayEnd = `${ayMatch[2]}-03-31`;
+          }
+        }
+      }
+
       const payRes = await fetch(
         `${FRAPPE_URL}/api/resource/Payment Entry?filters=${encodeURIComponent(
           JSON.stringify([
             ["party", "=", studentDoc.customer],
             ["party_type", "=", "Customer"],
-            ["company", "=", from_branch],
             ["docstatus", "=", 1],
-            ["payment_type", "=", "Receive"],
           ]),
-        )}&fields=["paid_amount"]&limit_page_length=100`,
+        )}&fields=["paid_amount","payment_type","company","posting_date"]&limit_page_length=200`,
         { headers },
       );
       const payData = await payRes.json();
-      for (const pe of payData.data || []) {
-        amountAlreadyPaid += pe.paid_amount || 0;
+      const allPEs = (payData.data || []) as {
+        paid_amount?: number;
+        payment_type?: string;
+        company?: string;
+        posting_date?: string;
+      }[];
+
+      let crossBranchSum = 0;
+      for (const pe of allPEs) {
+        const matchesWindow =
+          ayStart && ayEnd && pe.posting_date
+            ? pe.posting_date >= ayStart && pe.posting_date <= ayEnd
+            : pe.company === from_branch;
+        if (!matchesWindow) continue;
+        const amt = pe.paid_amount || 0;
+        if (pe.payment_type === "Receive") crossBranchSum += amt;
+        else if (pe.payment_type === "Pay") crossBranchSum -= amt;
       }
+      crossBranchSum = Math.max(0, crossBranchSum);
+
+      // Also guard against early payments before year_start_date by checking prior
+      // Completed transfers in the same academic year + payments at from_branch since then.
+      let priorCarryoverSum = 0;
+      if (academicYear) {
+        try {
+          const priorRes = await fetch(
+            `${FRAPPE_URL}/api/resource/Student Branch Transfer?filters=${encodeURIComponent(
+              JSON.stringify([
+                ["student", "=", student],
+                ["academic_year", "=", academicYear],
+                ["status", "=", "Completed"],
+              ]),
+            )}&fields=["amount_already_paid","completion_date","request_date"]&order_by=completion_date desc,creation desc&limit_page_length=1`,
+            { headers },
+          );
+          const priorData = await priorRes.json();
+          const prior = priorData.data?.[0];
+          if (prior && (prior.amount_already_paid || 0) > 0) {
+            const cutoff = prior.completion_date || prior.request_date || "";
+            let branchSincePrior = 0;
+            for (const pe of allPEs) {
+              if (pe.company !== from_branch) continue;
+              if (cutoff && pe.posting_date && pe.posting_date < cutoff) continue;
+              const amt = pe.paid_amount || 0;
+              if (pe.payment_type === "Receive") branchSincePrior += amt;
+              else if (pe.payment_type === "Pay") branchSincePrior -= amt;
+            }
+            priorCarryoverSum = Math.max(0, (prior.amount_already_paid || 0) + branchSincePrior);
+          }
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
+      amountAlreadyPaid = Math.max(crossBranchSum, priorCarryoverSum);
     }
 
     // 6. Fetch old Sales Order reference

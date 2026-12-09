@@ -169,14 +169,25 @@ export async function POST(request: NextRequest) {
     if (!executeRes.ok) {
       const errBody = await executeRes.json().catch(() => ({}));
       console.error("[transfer/respond] Execute failed:", errBody);
-      // Transfer is set to "Approved" but execution failed — update to Failed
-      await frappePut(
+      // Preserve detailed transfer_log already saved by /api/transfer/execute when available
+      const current = await frappeGet(
         `/api/resource/Student Branch Transfer/${encodeURIComponent(transfer_id)}`,
-        {
-          status: "Failed",
-          transfer_log: `Execution failed: ${(errBody as { error?: string }).error || "Unknown error"}`,
-        },
-      );
+      ).catch(() => null);
+      if (!current || current.status !== "Failed" || !current.transfer_log) {
+        const errLog = (errBody as { log?: string[] }).log;
+        const errMsg = (errBody as { error?: string }).error || "Unknown error";
+        const fallbackLog =
+          Array.isArray(errLog) && errLog.length > 0
+            ? [...errLog, `FATAL: ${errMsg}`].join("\n")
+            : `Execution failed: ${errMsg}`;
+        await frappePut(
+          `/api/resource/Student Branch Transfer/${encodeURIComponent(transfer_id)}`,
+          {
+            status: "Failed",
+            transfer_log: fallbackLog,
+          },
+        );
+      }
     }
 
     const final = await frappeGet(
