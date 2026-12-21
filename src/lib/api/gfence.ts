@@ -1,0 +1,158 @@
+export interface GfenceBranchRecord {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string | null;
+  location: string | null;
+  timezone: string | null;
+  lat: number | null;
+  lng: number | null;
+  boundary_type: "CIRCLE" | "POLYGON" | "NONE";
+  center_lat: number | null;
+  center_lng: number | null;
+  radius_meters: number | null;
+  polygon_json: string | null;
+  updated_at?: string;
+}
+
+export interface GfenceAttendanceRecord {
+  id: string;
+  workDate: string;
+  status: string;
+  punchInAt: string | null;
+  punchOutAt: string | null;
+  minutesWorked: number;
+  minutesOnBreak: number;
+  secondsOutsideGeofence: number;
+  overtimeMinutes: number;
+  punchInDistanceMeters: number | null;
+  punchOutDistanceMeters: number | null;
+  isWfh: boolean;
+  wfhType: string | null;
+  sessionCount: number;
+  isOnBreak: boolean;
+  user: { id: string; email: string; fullName: string };
+  branch: { id: string; name: string | null; code: string | null } | null;
+}
+
+export interface GfenceHealthResponse {
+  ok: boolean;
+  workspaceSlug?: string;
+  serviceBindingActive?: boolean;
+  gfence?: { status: string; service: string };
+  error?: string;
+}
+
+async function parseApiJson<T>(res: Response): Promise<T> {
+  const json = (await res.json().catch(() => null)) as {
+    data?: T;
+    error?: string;
+  } | null;
+  if (!res.ok) {
+    throw new Error(json?.error || `Request failed (${res.status})`);
+  }
+  return (json?.data ?? json) as T;
+}
+
+export async function getGfenceHealth(): Promise<GfenceHealthResponse> {
+  const res = await fetch("/api/gfence/health", { cache: "no-store" });
+  return (await res.json()) as GfenceHealthResponse;
+}
+
+export async function getGfenceBranches(): Promise<{
+  tenant: { id: string; slug: string; name: string };
+  branches: GfenceBranchRecord[];
+}> {
+  const res = await fetch("/api/gfence/branches", { cache: "no-store" });
+  return parseApiJson(res);
+}
+
+export async function saveGfenceBranch(payload: {
+  name: string;
+  code?: string;
+  location?: string;
+  timezone?: string;
+  lat: number;
+  lng: number;
+  boundaryType?: "CIRCLE" | "POLYGON" | "NONE";
+  radiusMeters?: number;
+}) {
+  const res = await fetch("/api/gfence/branches", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<{ branch: GfenceBranchRecord; created: boolean }>(res);
+}
+
+export async function syncGfenceStaff(
+  staff: Array<{
+    email: string;
+    fullName: string;
+    branchCode?: string;
+    branchName?: string;
+    role?: "STAFF" | "MANAGER" | "ADMIN";
+    isActive?: boolean;
+  }>,
+) {
+  const res = await fetch("/api/gfence/staff/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ staff }),
+  });
+  return parseApiJson<{ created: number; updated: number; users: Array<Record<string, unknown>> }>(res);
+}
+
+export async function getGfenceAttendance(params: {
+  from?: string;
+  to?: string;
+  branchCode?: string;
+  email?: string;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params.from) qs.set("from", params.from);
+  if (params.to) qs.set("to", params.to);
+  if (params.branchCode) qs.set("branchCode", params.branchCode);
+  if (params.email) qs.set("email", params.email);
+  if (params.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  const res = await fetch(`/api/gfence/attendance${suffix}`, { cache: "no-store" });
+  return parseApiJson<{
+    tenant: { id: string; slug: string; name: string };
+    records: GfenceAttendanceRecord[];
+  }>(res);
+}
+
+export async function getGfencePunchStatus() {
+  const res = await fetch("/api/gfence/punch", { cache: "no-store" });
+  return (await res.json()) as {
+    data?: Record<string, unknown>;
+    frappeSyncEnabled?: boolean;
+    error?: string;
+  };
+}
+
+export async function submitGfencePunch(payload: {
+  action: "punch-in" | "punch-out" | "break-start" | "break-end";
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+  verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
+}) {
+  const res = await fetch("/api/gfence/punch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json().catch(() => null)) as {
+    data?: Record<string, unknown>;
+    frappeSync?: string;
+    error?: string;
+  } | null;
+  if (!res.ok) {
+    throw new Error(json?.error || `Punch failed (${res.status})`);
+  }
+  return json;
+}

@@ -1,0 +1,90 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  GfenceClientError,
+  getErpSession,
+  gfenceExchangeStaffSession,
+  gfenceFetch,
+  isFrappeCheckinSyncEnabled,
+} from "@/lib/server/gfenceClient";
+
+const VALID_ACTIONS = new Set(["punch-in", "punch-out", "break-start", "break-end"]);
+
+export async function GET(request: NextRequest) {
+  const session = getErpSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const exchanged = await gfenceExchangeStaffSession({
+      email: session.email,
+      fullName: session.fullName,
+      branchName: session.defaultCompany || undefined,
+    });
+    const status = await gfenceFetch("/api/v1/staff/attendance/status", {
+      bearerToken: exchanged.accessToken,
+    });
+    return NextResponse.json({
+      data: status,
+      frappeSyncEnabled: await isFrappeCheckinSyncEnabled(),
+    });
+  } catch (err) {
+    if (err instanceof GfenceClientError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
+    return NextResponse.json({ error: "Failed to fetch punch status" }, { status: 502 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const session = getErpSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    action?: string;
+    lat?: number;
+    lng?: number;
+    accuracyMeters?: number;
+    repunchReason?: string;
+    verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
+    pin?: string;
+    faceImageBase64?: string;
+    faceDescriptor?: number[];
+  } | null;
+
+  if (!body?.action || !VALID_ACTIONS.has(body.action)) {
+    return NextResponse.json({ error: "Invalid punch action" }, { status: 400 });
+  }
+  if (typeof body.lat !== "number" || typeof body.lng !== "number") {
+    return NextResponse.json({ error: "lat and lng are required" }, { status: 400 });
+  }
+
+  try {
+    const exchanged = await gfenceExchangeStaffSession({
+      email: session.email,
+      fullName: session.fullName,
+      branchName: session.defaultCompany || undefined,
+    });
+
+    const { action, ...punchPayload } = body;
+    const result = await gfenceFetch(`/api/v1/staff/attendance/${action}`, {
+      method: "POST",
+      body: punchPayload,
+      bearerToken: exchanged.accessToken,
+    });
+
+    const frappeSyncEnabled = await isFrappeCheckinSyncEnabled();
+
+    return NextResponse.json({
+      data: result,
+      frappeSync: frappeSyncEnabled ? "eligible" : "skipped_staging_guard",
+    });
+  } catch (err) {
+    if (err instanceof GfenceClientError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
+    return NextResponse.json({ error: "Failed to submit punch" }, { status: 502 });
+  }
+}

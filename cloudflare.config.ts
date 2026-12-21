@@ -29,6 +29,7 @@ export default defineConfig({
       ASSETS: bindings.assets(),
       SMARTUP_R2: bindings.r2({ name: "smartup-erp-reports" }),
       SMARTUP_KV: bindings.kv({ id: "4a1da80aaff64ed495ee0ac9a881280b" }),
+      GFENCE_API: bindings.worker({ worker: "gfence-api-staging" }),
       // Hyperdrive bindings will be enabled after provisioning isolated DBs:
       // HYPERDRIVE_STANDALONE: bindings.hyperdrive({ id: "<HYPERDRIVE_STANDALONE_ID>" }),
       // HYPERDRIVE_ENQUIRY: bindings.hyperdrive({ id: "<HYPERDRIVE_ENQUIRY_ID>" }),
