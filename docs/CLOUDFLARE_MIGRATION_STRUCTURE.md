@@ -136,13 +136,13 @@ smartup-erp-frontend/
 │
 └── [Branch: cloudflare] ──► Cloudflare Production Architecture (PARALLEL)
     ├── .github/workflows/deploy-cloudflare.yml  # Triggers ONLY on push to cloudflare
-    ├── wrangler.jsonc                          # Worker name, compatibility_date, nodejs_compat,
-    │                                           # assets, hyperdrive, r2_buckets, kv_namespaces,
-    │                                           # observability (logs + traces), placement
-    ├── vite.config.ts (if vinext)              # or open-next.config.ts (if OpenNext fallback)
+    ├── cloudflare.config.ts                    # Worker, compatibility_date, nodejs_compat,
+    │                                           # assets, smart placement, observability, R2/KV/Hyperdrive
+    ├── vite.config.ts                          # vinext() + @cloudflare/vite-plugin
+    ├── .npmrc                                  # legacy-peer-deps=true for R3F + React 19.3
     ├── next.config.ts                          # Cloudflare-compatible config
-    ├── package.json                            # Removes unused `canvas`; adds `fflate`, `@prisma/adapter-pg`,
-    │                                           # `@cloudflare/vite-plugin` / `vinext` (or `@opennextjs/cloudflare`)
+    ├── package.json                            # Removes unused `canvas`; adds `vinext`, `@vinext/cloudflare`,
+    │                                           # `cf`, `vite`, `@cloudflare/vite-plugin`, `fflate`, `@prisma/adapter-pg`
     ├── prisma/
     │   ├── schema.prisma                       # Added BranchTarget / LevelExam models if moving off JSON
     │   ├── enquiry.prisma                      # Hyperdrive / driver-adapter compatible

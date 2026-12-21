@@ -1,0 +1,47 @@
+name: Deploy SmartUp ERP (Cloudflare)
+
+on:
+  push:
+    branches: [ cloudflare ]
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma clients
+        run: |
+          npx prisma generate
+          npx prisma generate --schema=prisma/levelup.prisma
+          npx prisma generate --schema=prisma/enquiry.prisma
+
+      - name: Generate Cloudflare types & Type Check
+        run: |
+          npx cf workers types
+          npx tsc --noEmit
+
+      - name: Build with vinext
+        run: npm run build:vinext
+
+      - name: Deploy to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret is not set yet; skipping remote deploy."
+            exit 0
+          fi
+          npm run deploy:vinext
