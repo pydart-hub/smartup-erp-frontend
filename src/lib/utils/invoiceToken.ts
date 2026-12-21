@@ -10,8 +10,11 @@
 
 import crypto from "crypto";
 
-const TOKEN_SECRET = process.env.INVOICE_TOKEN_SECRET || "";
 const DEFAULT_EXPIRY_DAYS = 90;
+
+function getTokenSecret(): string {
+  return process.env.INVOICE_TOKEN_SECRET || "";
+}
 
 export interface TokenPayload {
   /** Sales Order name (e.g. "SAL-ORD-2026-00042") */
@@ -33,7 +36,8 @@ function base64urlDecode(str: string): string {
  * Generate a signed token for a Sales Order.
  */
 export function generateToken(salesOrderName: string, expiryDays = DEFAULT_EXPIRY_DAYS): string {
-  if (!TOKEN_SECRET) {
+  const tokenSecret = getTokenSecret();
+  if (!tokenSecret) {
     throw new Error("INVOICE_TOKEN_SECRET is not configured");
   }
 
@@ -44,7 +48,7 @@ export function generateToken(salesOrderName: string, expiryDays = DEFAULT_EXPIR
 
   const payloadStr = base64urlEncode(JSON.stringify(payload));
   const signature = crypto
-    .createHmac("sha256", TOKEN_SECRET)
+    .createHmac("sha256", tokenSecret)
     .update(payloadStr)
     .digest();
 
@@ -55,7 +59,8 @@ export function generateToken(salesOrderName: string, expiryDays = DEFAULT_EXPIR
  * Verify and decode a token. Returns the payload or null if invalid/expired.
  */
 export function verifyToken(token: string): TokenPayload | null {
-  if (!TOKEN_SECRET || !token) return null;
+  const tokenSecret = getTokenSecret();
+  if (!tokenSecret || !token) return null;
 
   const dotIdx = token.indexOf(".");
   if (dotIdx === -1) return null;
@@ -65,13 +70,13 @@ export function verifyToken(token: string): TokenPayload | null {
 
   // Verify HMAC signature
   const expectedSig = crypto
-    .createHmac("sha256", TOKEN_SECRET)
+    .createHmac("sha256", tokenSecret)
     .update(payloadStr)
     .digest();
 
   const actualSig = Buffer.from(signatureStr, "base64url");
 
-  if (!crypto.timingSafeEqual(expectedSig, actualSig)) {
+  if (expectedSig.length !== actualSig.length || !crypto.timingSafeEqual(expectedSig, actualSig)) {
     return null;
   }
 

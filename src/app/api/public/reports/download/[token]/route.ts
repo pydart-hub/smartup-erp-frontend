@@ -15,7 +15,7 @@ export async function GET(
       return NextResponse.json({ error: "Download token is required" }, { status: 400 });
     }
 
-    const cachedFile = getReportFile(token);
+    const cachedFile = await getReportFile(token);
     if (!cachedFile) {
       return NextResponse.json(
         { error: "Report file expired or not found. Please request a new report share." },

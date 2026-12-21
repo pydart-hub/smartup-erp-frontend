@@ -1,7 +1,4 @@
-import { randomUUID } from "crypto";
-import { existsSync } from "fs";
-import { mkdir, readFile, rename, writeFile } from "fs/promises";
-import path from "path";
+import { getCloudflareEnv } from "@/lib/server/cloudflareEnv";
 
 export interface StoredBranchTarget {
   id: string;
@@ -18,8 +15,8 @@ interface TargetStoreState {
   targets: Record<string, StoredBranchTarget>; // key: `${month_key}::${branch}`
 }
 
-const DATA_DIR = path.join(process.cwd(), "src", "data", "branch-monitoring");
-const TARGETS_FILE = path.join(DATA_DIR, "targets.json");
+const KV_TARGETS_KEY = "branch_monitoring:targets:v1";
+let memoryFallbackState: TargetStoreState = { targets: {} };
 
 // Default fallback targets if none have been explicitly set for a month
 export const DEFAULT_MONTHLY_TARGETS: Record<
@@ -39,31 +36,34 @@ export const DEFAULT_MONTHLY_TARGETS: Record<
 
 export const FALLBACK_DEFAULT = { admission_target: 25, collection_target: 500000 };
 
-async function ensureDirs() {
-  if (!existsSync(DATA_DIR)) {
-    await mkdir(DATA_DIR, { recursive: true });
-  }
-}
-
 async function readStore(): Promise<TargetStoreState> {
-  await ensureDirs();
-  if (!existsSync(TARGETS_FILE)) {
-    return { targets: {} };
+  const cfEnv = await getCloudflareEnv();
+  const kv = cfEnv.SMARTUP_KV as KVNamespace | undefined;
+
+  if (kv) {
+    try {
+      const raw = await kv.get(KV_TARGETS_KEY);
+      if (!raw) return { targets: {} };
+      return JSON.parse(raw) as TargetStoreState;
+    } catch (err) {
+      console.error("[branchTargetStore] Error reading KV targets:", err);
+      return { targets: {} };
+    }
   }
-  try {
-    const raw = await readFile(TARGETS_FILE, "utf8");
-    return JSON.parse(raw) as TargetStoreState;
-  } catch (err) {
-    console.error("[branchTargetStore] Error reading targets file:", err);
-    return { targets: {} };
-  }
+
+  return memoryFallbackState;
 }
 
 async function writeStore(state: TargetStoreState) {
-  await ensureDirs();
-  const temp = `${TARGETS_FILE}.${randomUUID()}.tmp`;
-  await writeFile(temp, JSON.stringify(state, null, 2), "utf8");
-  await rename(temp, TARGETS_FILE);
+  const cfEnv = await getCloudflareEnv();
+  const kv = cfEnv.SMARTUP_KV as KVNamespace | undefined;
+
+  if (kv) {
+    await kv.put(KV_TARGETS_KEY, JSON.stringify(state));
+    return;
+  }
+
+  memoryFallbackState = state;
 }
 
 function makeKey(monthKey: string, branch: string): string {
@@ -72,12 +72,12 @@ function makeKey(monthKey: string, branch: string): string {
 
 /** Get targets for a specific month (e.g. "2026-10") */
 export async function getTargetsForMonth(
-  monthKey: string
+  monthKey: string,
 ): Promise<Record<string, StoredBranchTarget>> {
   const state = await readStore();
   const result: Record<string, StoredBranchTarget> = {};
 
-  for (const [key, item] of Object.entries(state.targets)) {
+  for (const item of Object.values(state.targets)) {
     if (item.month_key === monthKey) {
       result[item.branch] = item;
     }
@@ -123,7 +123,7 @@ export async function bulkSetTargets(
     collection_target: number;
     notes?: string;
   }>,
-  user?: string
+  user?: string,
 ): Promise<StoredBranchTarget[]> {
   const state = await readStore();
   const updated: StoredBranchTarget[] = [];
@@ -154,7 +154,7 @@ export async function copyTargetsFromMonth(
   targetMonthKey: string,
   sourceMonthKey: string,
   adjustmentPct = 0,
-  user?: string
+  user?: string,
 ): Promise<StoredBranchTarget[]> {
   const sourceTargets = await getTargetsForMonth(sourceMonthKey);
   const factor = 1 + adjustmentPct / 100;
@@ -175,7 +175,6 @@ export async function copyTargetsFromMonth(
   }
 
   if (listToSet.length === 0) {
-    // If source month had no targets, seed with defaults
     for (const [branch, def] of Object.entries(DEFAULT_MONTHLY_TARGETS)) {
       listToSet.push({
         branch,

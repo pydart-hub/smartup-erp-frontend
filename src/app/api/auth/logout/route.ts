@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import axios from "axios";
-
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
 
 export async function POST(request: NextRequest) {
   try {
-    // Get session cookie to forward to Frappe
+    const frappeUrl = process.env.NEXT_PUBLIC_FRAPPE_URL;
     const sessionCookie = request.cookies.get("smartup_session");
 
-    if (sessionCookie) {
+    if (sessionCookie && frappeUrl) {
       try {
         const sessionData = JSON.parse(
-          Buffer.from(sessionCookie.value, "base64").toString()
+          Buffer.from(sessionCookie.value, "base64").toString(),
         );
         if (sessionData.api_key && sessionData.api_secret) {
-          await axios.post(`${FRAPPE_URL}/api/method/logout`, null, {
+          await fetch(`${frappeUrl}/api/method/logout`, {
+            method: "POST",
             headers: {
               Authorization: `token ${sessionData.api_key}:${sessionData.api_secret}`,
             },
@@ -27,7 +25,6 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json({ message: "Logged out successfully" });
 
-    // Clear the session cookie
     response.cookies.set("smartup_session", "", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

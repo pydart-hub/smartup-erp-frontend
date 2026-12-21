@@ -1,8 +1,4 @@
-import { randomUUID } from "crypto";
-import { promises as fs } from "fs";
-import os from "os";
-import path from "path";
-import { execFile } from "child_process";
+import { unzipSync, strFromU8 } from "fflate";
 
 interface ParsedQuestionOption {
   option_key: string;
@@ -18,18 +14,6 @@ export interface ParsedLevelExamQuestion {
   options: ParsedQuestionOption[];
 }
 
-function execFileAsync(command: string, args: string[]) {
-  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    execFile(command, args, { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout, stderr });
-    });
-  });
-}
-
 function normalizeDocText(text: string) {
   return text
     .replace(/\u00a0/g, " ")
@@ -42,29 +26,34 @@ function normalizeDocText(text: string) {
     .trim();
 }
 
+function decodeXmlEntities(xml: string): string {
+  return xml
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&apos;/g, "'");
+}
+
+function extractTextFromWordDocumentXml(xml: string): string {
+  // Insert spaces at paragraph/break/tab boundaries so adjacent XML runs don't glue together.
+  const spaced = xml
+    .replace(/<w:(?:p|br|cr|tab|tr|tc)\b[^>]*\/?>/gi, " ")
+    .replace(/<\/w:(?:p|tr|tc)>/gi, " ")
+    .replace(/<[^>]+>/g, "");
+  return normalizeDocText(decodeXmlEntities(spaced));
+}
+
 async function readDocxText(file: File) {
-  const tempDir = path.join(os.tmpdir(), `level-exam-${randomUUID()}`);
-  const archivePath = path.join(tempDir, "source.zip");
-  const unzipPath = path.join(tempDir, "unzipped");
-
-  await fs.mkdir(tempDir, { recursive: true });
-  await fs.writeFile(archivePath, Buffer.from(await file.arrayBuffer()));
-
-  const script = `
-$src = '${archivePath.replace(/'/g, "''")}'
-$dest = '${unzipPath.replace(/'/g, "''")}'
-Expand-Archive -LiteralPath $src -DestinationPath $dest -Force
-[xml]$xml = Get-Content (Join-Path $dest 'word\\document.xml')
-$text = ($xml.DocumentElement.InnerText -replace '\\s+', ' ').Trim()
-Write-Output $text
-`;
-
-  try {
-    const { stdout } = await execFileAsync("powershell", ["-NoProfile", "-Command", script]);
-    return normalizeDocText(stdout);
-  } finally {
-    await fs.rm(tempDir, { recursive: true, force: true });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const archive = unzipSync(bytes);
+  const documentXml = archive["word/document.xml"];
+  if (!documentXml) {
+    throw new Error("Invalid .docx archive: missing word/document.xml");
   }
+  return extractTextFromWordDocumentXml(strFromU8(documentXml));
 }
 
 function parseAnswerMap(text: string) {

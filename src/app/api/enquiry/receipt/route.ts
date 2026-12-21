@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enquiryDb } from "@/lib/enquiry/db";
+import { hasDatabaseConfig } from "@/lib/server/cloudflareEnv";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  if (!process.env.ENQUIRY_DATABASE_URL) {
+  if (!(await hasDatabaseConfig("HYPERDRIVE_ENQUIRY", "ENQUIRY_DATABASE_URL"))) {
     return NextResponse.json(
       { error: "Enquiry database is not configured." },
       { status: 503 }

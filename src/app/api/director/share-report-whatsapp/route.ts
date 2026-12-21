@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Fallback: Store file buffer in temporary public download cache & provide link
-    const token = storeReportFile(buffer, filename, mimeType);
+    const token = await storeReportFile(buffer, filename, mimeType);
     let baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://smartuplearning.net";
     if (baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1")) {
       baseUrl = "https://smartuplearning.net";

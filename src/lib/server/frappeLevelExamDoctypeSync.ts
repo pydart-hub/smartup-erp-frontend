@@ -1,7 +1,6 @@
-import { readFile } from "fs/promises";
-import { resolve } from "path";
 import { randomUUID } from "crypto";
 import { callLevelExamMethod } from "@/lib/server/frappeLevelExam";
+import { getBundledLevelExamIndex, getBundledLevelExamSubject } from "@/lib/server/levelExamJsonBank";
 import { buildDiagnosisExamTitle } from "@/lib/utils/diagnosis";
 import type {
   LevelExamAttemptPayload,
@@ -15,21 +14,25 @@ import type {
   LevelCode,
 } from "@/lib/types/levelExam";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+function getFrappeBaseUrl() {
+  return process.env.NEXT_PUBLIC_FRAPPE_URL || "";
+}
 
-const DOCTYPES = {
-  studentSnapshot: process.env.FRAPPE_LEVEL_EXAM_STUDENT_DOCTYPE || "Level Exam Student Snapshot",
-  exam: process.env.FRAPPE_LEVEL_EXAM_DOCTYPE || "Level Exam",
-  assignment: process.env.FRAPPE_LEVEL_EXAM_ASSIGNMENT_DOCTYPE || "Level Exam Assignment",
-  assignmentStudent: process.env.FRAPPE_LEVEL_EXAM_ASSIGNMENT_STUDENT_DOCTYPE || "Level Exam Assignment Student",
-  attempt: process.env.FRAPPE_LEVEL_EXAM_ATTEMPT_DOCTYPE || "Level Exam Attempt",
-  attemptAnswer: process.env.FRAPPE_LEVEL_EXAM_ATTEMPT_ANSWER_DOCTYPE || "Level Exam Attempt Answer",
-  source: process.env.FRAPPE_LEVEL_EXAM_SOURCE_DOCTYPE || "Level Exam Source",
-  question: process.env.FRAPPE_LEVEL_EXAM_QUESTION_DOCTYPE || "Level Exam Question",
-  paper: process.env.FRAPPE_LEVEL_EXAM_PAPER_DOCTYPE || "Level Exam Paper",
-};
+function getDoctypes() {
+  return {
+    studentSnapshot: process.env.FRAPPE_LEVEL_EXAM_STUDENT_DOCTYPE || "Level Exam Student Snapshot",
+    exam: process.env.FRAPPE_LEVEL_EXAM_DOCTYPE || "Level Exam",
+    assignment: process.env.FRAPPE_LEVEL_EXAM_ASSIGNMENT_DOCTYPE || "Level Exam Assignment",
+    assignmentStudent: process.env.FRAPPE_LEVEL_EXAM_ASSIGNMENT_STUDENT_DOCTYPE || "Level Exam Assignment Student",
+    attempt: process.env.FRAPPE_LEVEL_EXAM_ATTEMPT_DOCTYPE || "Level Exam Attempt",
+    attemptAnswer: process.env.FRAPPE_LEVEL_EXAM_ATTEMPT_ANSWER_DOCTYPE || "Level Exam Attempt Answer",
+    source: process.env.FRAPPE_LEVEL_EXAM_SOURCE_DOCTYPE || "Level Exam Source",
+    question: process.env.FRAPPE_LEVEL_EXAM_QUESTION_DOCTYPE || "Level Exam Question",
+    paper: process.env.FRAPPE_LEVEL_EXAM_PAPER_DOCTYPE || "Level Exam Paper",
+  };
+}
+
+const DOCTYPES = getDoctypes();
 
 type OptionRow = {
   id: string;
@@ -109,8 +112,6 @@ type JsonBankIndexEntry = {
 type JsonBankIndex = {
   subjects?: JsonBankIndexEntry[];
 };
-
-const LEVEL_EXAM_JSON_INDEX = resolve(process.cwd(), "docs", "Level Test", "JSON", "index.json");
 
 let docsJsonExamCache: StoredExamRecord[] | null = null;
 
@@ -254,47 +255,17 @@ function titleForLevelExam(levelCode: string, subjectName: string) {
   return buildDiagnosisExamTitle(levelCode, subjectName);
 }
 
-async function readJsonFile<T>(filePath: string): Promise<T> {
-  const raw = await readFile(filePath, "utf8");
-  return JSON.parse(raw) as T;
-}
-
-function mapJsonBankQuestion(question: JsonBankQuestion, index: number): ExamQuestionRow | null {
-  const options = Array.isArray(question.options) ? question.options : [];
-  const correctOptionKey = String(question.correct_option_key || "").trim();
-  const usableOptions = options.filter((option) => option?.option_key && option?.option_text);
-  if (!question.id || !question.question_text || usableOptions.length < 2 || !correctOptionKey) {
-    return null;
-  }
-
-  return {
-    id: String(question.id),
-    source_level: normalizeLevelCode(question.source_level || ""),
-    stem: String(question.question_text),
-    explanation: "",
-    difficulty: "medium",
-    marks: 1,
-    display_order: index + 1,
-    options: usableOptions.map((option) => ({
-      id: String(option.id || `${question.id}-${option.option_key}`),
-      option_key: String(option.option_key),
-      option_text: String(option.option_text),
-      is_correct: String(option.option_key) === correctOptionKey,
-    })),
-  };
-}
-
 async function loadDocsJsonExamRecords() {
   if (docsJsonExamCache) return docsJsonExamCache;
 
-  const index = await readJsonFile<JsonBankIndex>(LEVEL_EXAM_JSON_INDEX);
+  const index = getBundledLevelExamIndex<JsonBankIndex>();
   const exams: StoredExamRecord[] = [];
 
   for (const entry of index.subjects || []) {
     if (!entry.output_file) continue;
 
-    const outputPath = resolve(process.cwd(), entry.output_file);
-    const subjectDoc = await readJsonFile<JsonBankSubjectFile>(outputPath);
+    const subjectDoc = getBundledLevelExamSubject<JsonBankSubjectFile>(entry.output_file);
+    if (!subjectDoc) continue;
     const subjectName = String(subjectDoc.subject || entry.subject || "").trim();
     if (!subjectName) continue;
 
@@ -322,7 +293,7 @@ async function loadDocsJsonExamRecords() {
         available_until: null,
         questions,
         source_file_name: subjectDoc.source_file || entry.source_file || "",
-        source_json_file: outputPath,
+        source_json_file: entry.output_file,
         source_kind: "docs_json_bank",
         conversion_status: subjectDoc.conversion_status || entry.conversion_status || "",
         published_at: null,
@@ -338,12 +309,12 @@ async function loadDocsJsonExamRecords() {
 }
 
 function isEnabled() {
-  return Boolean(FRAPPE_URL && FRAPPE_API_KEY && FRAPPE_API_SECRET);
+  return Boolean(getFrappeBaseUrl() && process.env.FRAPPE_API_KEY && process.env.FRAPPE_API_SECRET);
 }
 
 function headers() {
   return {
-    Authorization: `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`,
+    Authorization: `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`,
     "Content-Type": "application/json",
   };
 }
@@ -456,7 +427,7 @@ async function resourceList(doctype: string, filters: unknown[][], fields: strin
   });
   if (orderBy) params.set("order_by", orderBy);
   const res = await fetch(
-    `${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}?${params.toString()}`,
+    `${getFrappeBaseUrl()}/api/resource/${encodeURIComponent(doctype)}?${params.toString()}`,
     { headers: headers(), cache: "no-store" },
   );
   const json = await parseJson(res);
@@ -467,7 +438,7 @@ async function resourceList(doctype: string, filters: unknown[][], fields: strin
 }
 
 async function resourceCreate(doctype: string, payload: Record<string, unknown>) {
-  const res = await fetch(`${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}`, {
+  const res = await fetch(`${getFrappeBaseUrl()}/api/resource/${encodeURIComponent(doctype)}`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({ doctype, ...payload }),
@@ -481,7 +452,7 @@ async function resourceCreate(doctype: string, payload: Record<string, unknown>)
 }
 
 async function resourceUpdate(doctype: string, name: string, payload: Record<string, unknown>) {
-  const res = await fetch(`${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getFrappeBaseUrl()}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, {
     method: "PUT",
     headers: headers(),
     body: JSON.stringify(payload),
@@ -495,7 +466,7 @@ async function resourceUpdate(doctype: string, name: string, payload: Record<str
 }
 
 async function resourceGet(doctype: string, name: string) {
-  const res = await fetch(`${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getFrappeBaseUrl()}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, {
     headers: headers(),
     cache: "no-store",
   });
@@ -714,7 +685,7 @@ async function getExamDocById(examId: string) {
 async function getAssignmentDoc(examId: string, studentId: string) {
   try {
     const res = await fetch(
-      `${FRAPPE_URL}/api/resource/${encodeURIComponent(DOCTYPES.assignment)}/${encodeURIComponent(`${examId}::${studentId}`)}`,
+      `${getFrappeBaseUrl()}/api/resource/${encodeURIComponent(DOCTYPES.assignment)}/${encodeURIComponent(`${examId}::${studentId}`)}`,
       { headers: headers(), cache: "no-store" },
     );
     const json = await parseJson(res);

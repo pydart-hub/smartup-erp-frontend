@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import axios from "axios";
-
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
 
 export async function POST(request: NextRequest) {
   try {
+    const frappeUrl = process.env.NEXT_PUBLIC_FRAPPE_URL;
     const body = await request.json();
     const { email } = body;
 
     if (!email) {
       return NextResponse.json(
         { error: "Email is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-
-    await axios.post(`${FRAPPE_URL}/api/method/frappe.core.doctype.user.user.reset_password`, {
-      user: email,
-    });
+    if (frappeUrl) {
+      await fetch(`${frappeUrl}/api/method/frappe.core.doctype.user.user.reset_password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: email }),
+      });
+    }
 
     return NextResponse.json({
       message: "If this email is registered, a password reset link has been sent.",

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@/generated/enquiry-client";
+import { Prisma } from "@/generated/enquiry-client/client";
 import { enquiryDb } from "@/lib/enquiry/db";
+import { hasDatabaseConfig } from "@/lib/server/cloudflareEnv";
 import {
   enquiryRegistrationSchema,
   generateEnquiryRefCode,
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
         ? "Science"
         : data.stream;
 
-    if (!process.env.ENQUIRY_DATABASE_URL) {
+    if (!(await hasDatabaseConfig("HYPERDRIVE_ENQUIRY", "ENQUIRY_DATABASE_URL"))) {
       return NextResponse.json(
         {
           error:

@@ -1,16 +1,8 @@
-import { PrismaClient } from "@/generated/levelup-client";
+import { PrismaClient } from "@/generated/levelup-client/client";
+import { createCloudflarePrismaProxy } from "@/lib/server/prismaProxy";
 
-const globalForPrisma = globalThis as unknown as {
-  levelupPrisma: PrismaClient | undefined;
-};
-
-export const levelupDb =
-  globalForPrisma.levelupPrisma ??
-  new PrismaClient({
-    datasourceUrl: process.env.LEVELUP_DATABASE_URL,
-    log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.levelupPrisma = levelupDb;
-}
+export const levelupDb = createCloudflarePrismaProxy({
+  ClientClass: PrismaClient,
+  hyperdriveBinding: "HYPERDRIVE_LEVELUP",
+  envVarName: "LEVELUP_DATABASE_URL",
+});

@@ -1,39 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import axios from "axios";
 
-/**
- * POST /api/admin/remove-accounts-permission
- *
- * Removes Accounts-related permissions from ALL users who have the Instructor role.
- *
- * For each Instructor user it:
- *   1. Removes accounting roles: "Accounts User", "Accounts Manager", "Auditor"
- *   2. Adds "Accounts" to their block_modules list (blocks the module in sidebar)
- *
- * Body (optional):
- *   { company?: string }  — only process instructors whose linked Employee is in this company
- *
- * GET  — returns current status (how many instructor users still have accounts roles)
- * POST — performs the bulk removal
- */
-
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
-
-// Roles to strip from instructor users
 const ACCOUNTS_ROLES = ["Accounts User", "Accounts Manager", "Auditor"];
-
-// Module to block
 const ACCOUNTS_MODULE = "Accounts";
 
-/** Helper: parse session and extract role + allowed companies */
 function getSessionInfo(request: NextRequest) {
   const sessionCookie = request.cookies.get("smartup_session");
   if (!sessionCookie) return null;
   try {
     const sessionData = JSON.parse(
-      Buffer.from(sessionCookie.value, "base64").toString()
+      Buffer.from(sessionCookie.value, "base64").toString(),
     );
     return {
       roles: (sessionData.roles || []) as string[],
@@ -62,12 +37,24 @@ interface UserResult {
   message?: string;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// POST — Remove accounts permissions from instructor users
-// ─────────────────────────────────────────────────────────────────────────────
+async function frappeFetchJson<T = Record<string, unknown>>(
+  url: string,
+  init: RequestInit,
+): Promise<T> {
+  const res = await fetch(url, { ...init, cache: "no-store" });
+  const data = (await res.json().catch(() => ({}))) as T & { message?: string };
+  if (!res.ok) {
+    throw new Error(data?.message || `Frappe HTTP ${res.status}`);
+  }
+  return data;
+}
 
 export async function POST(request: NextRequest) {
   try {
+    const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL!;
+    const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
+    const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+
     const session = getSessionInfo(request);
     if (!session) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -79,14 +66,15 @@ export async function POST(request: NextRequest) {
     if (!isAdmin && !isBranchManager) {
       return NextResponse.json(
         { error: "Permission denied. Only Administrator or Branch Manager can perform this action." },
-        { status: 403 }
+        { status: 403 },
       );
     }
 
-    const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
-    const headers = { Authorization: adminAuth, "Content-Type": "application/json" };
+    const headers = {
+      Authorization: `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`,
+      "Content-Type": "application/json",
+    };
 
-    // Parse optional company from body
     let company: string | undefined;
     try {
       const body = await request.json();
@@ -95,7 +83,6 @@ export async function POST(request: NextRequest) {
       // No body
     }
 
-    // Branch Manager restriction — scope to their branch
     if (!isAdmin) {
       if (!company) {
         company = sessionDefaultCompany || allowedCompanies[0];
@@ -103,13 +90,12 @@ export async function POST(request: NextRequest) {
       if (company && allowedCompanies.length > 0 && !allowedCompanies.includes(company)) {
         return NextResponse.json(
           { error: `Access denied. You can only manage employees in: ${allowedCompanies.join(", ")}` },
-          { status: 403 }
+          { status: 403 },
         );
       }
     }
 
-    // Step 1: Get all instructor users (via Employee → Instructor chain, scoped to company)
-    const instructorUsers = await getInstructorUsers(headers, company);
+    const instructorUsers = await getInstructorUsers(FRAPPE_URL, headers, company);
 
     if (instructorUsers.length === 0) {
       return NextResponse.json({
@@ -119,7 +105,6 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Step 2: Process each user — remove accounts roles + block accounts module
     const results: UserResult[] = [];
     let updated = 0;
     let alreadyClean = 0;
@@ -137,12 +122,12 @@ export async function POST(request: NextRequest) {
       };
 
       try {
-        // Fetch the full User doc (roles + block_modules)
-        const userRes = await axios.get(
-          `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(instrUser.user_id)}`,
-          { headers }
-        );
-        const userData = userRes.data?.data;
+        const userRes = await frappeFetchJson<{
+          data?: { roles?: UserRoleEntry[]; block_modules?: UserBlockModule[] };
+        }>(`${FRAPPE_URL}/api/resource/User/${encodeURIComponent(instrUser.user_id)}`, {
+          headers,
+        });
+        const userData = userRes.data;
         if (!userData) {
           result.status = "error";
           result.message = "User not found";
@@ -151,37 +136,32 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        const currentRoles: UserRoleEntry[] = userData.roles ?? [];
-        const currentBlockModules: UserBlockModule[] = userData.block_modules ?? [];
+        const currentRoles = userData.roles ?? [];
+        const currentBlockModules = userData.block_modules ?? [];
 
-        // 2a. Remove accounts-related roles
-        const rolesToRemove = currentRoles.filter((r) =>
-          ACCOUNTS_ROLES.includes(r.role)
-        );
+        const rolesToRemove = currentRoles.filter((r) => ACCOUNTS_ROLES.includes(r.role));
         const filteredRoles = currentRoles
           .filter((r) => !ACCOUNTS_ROLES.includes(r.role))
           .map((r) => ({ role: r.role }));
 
-        // 2b. Add "Accounts" to block_modules if not already there
-        const alreadyBlocked = currentBlockModules.some(
-          (m) => m.module === ACCOUNTS_MODULE
-        );
+        const alreadyBlocked = currentBlockModules.some((m) => m.module === ACCOUNTS_MODULE);
         const updatedBlockModules = alreadyBlocked
           ? currentBlockModules.map((m) => ({ module: m.module }))
           : [...currentBlockModules.map((m) => ({ module: m.module })), { module: ACCOUNTS_MODULE }];
 
-        // Determine if any changes are needed
         const needsUpdate = rolesToRemove.length > 0 || !alreadyBlocked;
 
         if (needsUpdate) {
-          // Update the User doc
-          await axios.put(
+          await frappeFetchJson(
             `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(instrUser.user_id)}`,
             {
-              roles: filteredRoles,
-              block_modules: updatedBlockModules,
+              method: "PUT",
+              headers,
+              body: JSON.stringify({
+                roles: filteredRoles,
+                block_modules: updatedBlockModules,
+              }),
             },
-            { headers }
           );
 
           result.roles_removed = rolesToRemove.map((r) => r.role);
@@ -194,9 +174,8 @@ export async function POST(request: NextRequest) {
           alreadyClean++;
         }
       } catch (err: unknown) {
-        const axErr = err as { response?: { data?: { message?: string } }; message?: string };
         result.status = "error";
-        result.message = axErr.response?.data?.message || axErr.message || "Unknown error";
+        result.message = err instanceof Error ? err.message : "Unknown error";
         errors++;
       }
 
@@ -220,17 +199,17 @@ export async function POST(request: NextRequest) {
     console.error("[remove-accounts-permission] Error:", error);
     return NextResponse.json(
       { error: err.message || "Failed to remove accounts permissions" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET — Status: which instructor users still have accounts roles
-// ─────────────────────────────────────────────────────────────────────────────
-
 export async function GET(request: NextRequest) {
   try {
+    const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL!;
+    const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
+    const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+
     const session = getSessionInfo(request);
     if (!session) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -243,10 +222,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
 
-    const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
-    const headers = { Authorization: adminAuth, "Content-Type": "application/json" };
+    const headers = {
+      Authorization: `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`,
+      "Content-Type": "application/json",
+    };
 
-    // Branch Manager restriction
     const url = new URL(request.url);
     let company = url.searchParams.get("company") || undefined;
     if (!isAdmin) {
@@ -256,15 +236,13 @@ export async function GET(request: NextRequest) {
       if (company && allowedCompanies.length > 0 && !allowedCompanies.includes(company)) {
         return NextResponse.json(
           { error: `Access denied. You can only view employees in: ${allowedCompanies.join(", ")}` },
-          { status: 403 }
+          { status: 403 },
         );
       }
     }
 
-    // Get instructor users scoped to company
-    const instructorUsers = await getInstructorUsers(headers, company);
+    const instructorUsers = await getInstructorUsers(FRAPPE_URL, headers, company);
 
-    // For each, check if they have accounts roles
     const usersWithAccounts: {
       user: string;
       full_name: string;
@@ -273,26 +251,26 @@ export async function GET(request: NextRequest) {
       accounts_blocked: boolean;
     }[] = [];
 
-    let totalInstructorUsers = instructorUsers.length;
+    const totalInstructorUsers = instructorUsers.length;
     let withAccountsRoles = 0;
     let withoutModuleBlock = 0;
 
     for (const instrUser of instructorUsers) {
       try {
-        const userRes = await axios.get(
-          `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(instrUser.user_id)}`,
-          {
-            params: {
-              fields: JSON.stringify(["name", "full_name", "roles", "block_modules"]),
-            },
-            headers,
-          }
+        const userParams = new URLSearchParams({
+          fields: JSON.stringify(["name", "full_name", "roles", "block_modules"]),
+        });
+        const userRes = await frappeFetchJson<{
+          data?: { roles?: UserRoleEntry[]; block_modules?: UserBlockModule[] };
+        }>(
+          `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(instrUser.user_id)}?${userParams.toString()}`,
+          { headers },
         );
-        const userData = userRes.data?.data;
+        const userData = userRes.data;
         if (!userData) continue;
 
-        const userRoles: UserRoleEntry[] = userData.roles ?? [];
-        const blockModules: UserBlockModule[] = userData.block_modules ?? [];
+        const userRoles = userData.roles ?? [];
+        const blockModules = userData.block_modules ?? [];
         const accountsRoles = userRoles
           .filter((r) => ACCOUNTS_ROLES.includes(r.role))
           .map((r) => r.role);
@@ -327,50 +305,42 @@ export async function GET(request: NextRequest) {
     console.error("[remove-accounts-permission] GET Error:", error);
     return NextResponse.json(
       { error: err.message || "Failed to fetch status" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper: Get instructor-linked users (Employee → Instructor → User)
-// ─────────────────────────────────────────────────────────────────────────────
-
 async function getInstructorUsers(
+  frappeUrl: string,
   headers: Record<string, string>,
-  company?: string
+  company?: string,
 ): Promise<{ user_id: string; full_name: string; employee: string }[]> {
-  // 1. Get employees (scoped to company if provided)
   const empFilters: string[][] = [["status", "=", "Active"]];
   if (company) empFilters.push(["company", "=", company]);
 
-  const empRes = await axios.get(`${FRAPPE_URL}/api/resource/Employee`, {
-    params: {
-      filters: JSON.stringify(empFilters),
-      fields: JSON.stringify(["name", "employee_name", "user_id"]),
-      limit_page_length: 0,
-    },
-    headers,
+  const empParams = new URLSearchParams({
+    filters: JSON.stringify(empFilters),
+    fields: JSON.stringify(["name", "employee_name", "user_id"]),
+    limit_page_length: "0",
   });
-  const employees: { name: string; employee_name: string; user_id?: string }[] =
-    empRes.data?.data ?? [];
+  const empRes = await frappeFetchJson<{
+    data?: Array<{ name: string; employee_name: string; user_id?: string }>;
+  }>(`${frappeUrl}/api/resource/Employee?${empParams.toString()}`, { headers });
+  const employees = empRes.data ?? [];
 
-  // Only employees with a user_id
   const employeesWithUser = employees.filter((e) => e.user_id);
   if (employeesWithUser.length === 0) return [];
 
-  // 2. Get all instructors
-  const instrRes = await axios.get(`${FRAPPE_URL}/api/resource/Instructor`, {
-    params: {
-      fields: JSON.stringify(["name", "employee"]),
-      limit_page_length: 0,
-    },
-    headers,
+  const instrParams = new URLSearchParams({
+    fields: JSON.stringify(["name", "employee"]),
+    limit_page_length: "0",
   });
-  const instructors: { name: string; employee: string }[] = instrRes.data?.data ?? [];
+  const instrRes = await frappeFetchJson<{
+    data?: Array<{ name: string; employee: string }>;
+  }>(`${frappeUrl}/api/resource/Instructor?${instrParams.toString()}`, { headers });
+  const instructors = instrRes.data ?? [];
   const instructorEmployeeSet = new Set(instructors.map((i) => i.employee));
 
-  // 3. Return employees that are instructors AND have a user_id
   return employeesWithUser
     .filter((e) => instructorEmployeeSet.has(e.name))
     .map((e) => ({

@@ -41,15 +41,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Attempt has expired and was auto-submitted" }, { status: 409 });
     }
 
-    await levelupDb.$transaction(
-      sanitizedAnswers.map((answer) =>
-        levelupDb.levelUpAttemptAnswer.upsert({
-          where: { attemptId_questionId: { attemptId, questionId: answer.questionId } },
-          update: { selectedOption: answer.selectedOption, answeredAt: new Date() },
-          create: { attemptId, questionId: answer.questionId, selectedOption: answer.selectedOption },
-        })
-      )
-    );
+    await levelupDb.$transaction(async (tx) => {
+      await Promise.all(
+        sanitizedAnswers.map((answer) =>
+          tx.levelUpAttemptAnswer.upsert({
+            where: { attemptId_questionId: { attemptId, questionId: answer.questionId } },
+            update: { selectedOption: answer.selectedOption, answeredAt: new Date() },
+            create: { attemptId, questionId: answer.questionId, selectedOption: answer.selectedOption },
+          }),
+        ),
+      );
+    });
 
     return NextResponse.json({ success: true, savedCount: sanitizedAnswers.length });
   } catch (error) {

@@ -1,14 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { getAllBranchesSummary } from "@/app/api/director/report-summary/route";
 
 export const dynamic = "force-dynamic";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL || "https://smartup.m.frappe.cloud";
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY || "03330270e330d49";
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET || "9c2261ae11ac2d2";
-const AI_AGENT_SECRET_KEY = process.env.AI_AGENT_SECRET_KEY || "smartup-ai-agent-key-2026";
+function getFrappeUrl(): string {
+  const url = process.env.NEXT_PUBLIC_FRAPPE_URL;
+  if (!url) throw new Error("NEXT_PUBLIC_FRAPPE_URL is not configured");
+  return url;
+}
 
-const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
+function getAdminAuth(): string {
+  const apiKey = process.env.FRAPPE_API_KEY;
+  const apiSecret = process.env.FRAPPE_API_SECRET;
+  if (!apiKey || !apiSecret) {
+    throw new Error("FRAPPE_API_KEY / FRAPPE_API_SECRET are not configured");
+  }
+  return `token ${apiKey}:${apiSecret}`;
+}
+
+function isMatchingSecret(candidate: string | null | undefined): boolean {
+  const expected = process.env.AI_AGENT_SECRET_KEY;
+  if (!candidate || !expected) return false;
+  const a = Buffer.from(candidate, "utf-8");
+  const b = Buffer.from(expected, "utf-8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,7 +44,7 @@ export function verifyAiAccess(request: NextRequest): { authorized: boolean; ide
   // 1. Check Query parameter (?key= or ?api_key=)
   const { searchParams } = new URL(request.url);
   const queryKey = searchParams.get("api_key") || searchParams.get("key");
-  if (queryKey && queryKey === AI_AGENT_SECRET_KEY) {
+  if (isMatchingSecret(queryKey)) {
     return { authorized: true, identity: "ai_agent_query_param" };
   }
 
@@ -35,13 +52,13 @@ export function verifyAiAccess(request: NextRequest): { authorized: boolean; ide
   const authHeader = request.headers.get("authorization");
   const agentKey = request.headers.get("x-ai-agent-key");
 
-  if (agentKey && agentKey === AI_AGENT_SECRET_KEY) {
+  if (isMatchingSecret(agentKey)) {
     return { authorized: true, identity: "ai_agent_header" };
   }
 
   if (authHeader) {
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (token === AI_AGENT_SECRET_KEY) {
+    if (isMatchingSecret(token)) {
       return { authorized: true, identity: "ai_agent_bearer" };
     }
   }
@@ -90,8 +107,8 @@ export async function frappeGet(
         ...(groupBy ? { group_by: groupBy } : {}),
       });
 
-      const res = await fetch(`${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}?${params}`, {
-        headers: { Authorization: adminAuth, Accept: "application/json" },
+      const res = await fetch(`${getFrappeUrl()}/api/resource/${encodeURIComponent(doctype)}?${params}`, {
+        headers: { Authorization: getAdminAuth(), Accept: "application/json" },
         cache: "no-store",
       });
 
@@ -118,8 +135,8 @@ export async function getCount(
     if (filters && filters.length > 0) {
       params.set("filters", JSON.stringify(filters));
     }
-    const res = await fetch(`${FRAPPE_URL}/api/method/frappe.client.get_count?${params}`, {
-      headers: { Authorization: adminAuth, Accept: "application/json" },
+    const res = await fetch(`${getFrappeUrl()}/api/method/frappe.client.get_count?${params}`, {
+      headers: { Authorization: getAdminAuth(), Accept: "application/json" },
       cache: "no-store",
     });
     if (!res.ok) return 0;

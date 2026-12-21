@@ -1,13 +1,32 @@
-import Razorpay from "razorpay";
-
 interface RazorpayKeys {
   keyId: string;
   keySecret: string;
 }
 
+export interface RazorpayOrderCreateParams {
+  amount: number;
+  currency: string;
+  receipt?: string;
+  notes?: Record<string, string>;
+}
+
+export interface RazorpayOrderResponse {
+  id: string;
+  amount: number;
+  currency: string;
+  receipt?: string;
+  status?: string;
+}
+
+export interface WorkersRazorpayClient {
+  orders: {
+    create(params: RazorpayOrderCreateParams): Promise<RazorpayOrderResponse>;
+  };
+}
+
 /**
- * Sanitize company name → env var suffix.
- * "Smart Up Chullickal" → "SMART_UP_CHULLICKAL"
+ * Sanitize company name -> env var suffix.
+ * "Smart Up Chullickal" -> "SMART_UP_CHULLICKAL"
  */
 function companyToEnvKey(company: string): string {
   return company
@@ -35,11 +54,41 @@ export function getRazorpayKeys(company: string): RazorpayKeys {
 }
 
 /**
- * Create a Razorpay SDK instance for a specific branch.
+ * Create a lightweight `fetch()`-based Razorpay client for a specific branch
+ * (Workers-compatible — avoids legacy Node HTTP internals in the `razorpay` SDK).
  */
-export function createRazorpayInstance(company: string): Razorpay {
+export function createRazorpayInstance(company: string): WorkersRazorpayClient {
   const { keyId, keySecret } = getRazorpayKeys(company);
-  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  const credentials = Buffer.from(`${keyId}:${keySecret}`, "utf-8").toString("base64");
+
+  return {
+    orders: {
+      async create(params: RazorpayOrderCreateParams): Promise<RazorpayOrderResponse> {
+        const res = await fetch("https://api.razorpay.com/v1/orders", {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${credentials}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(params),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as RazorpayOrderResponse & {
+          error?: { description?: string; reason?: string };
+        };
+
+        if (!res.ok) {
+          throw new Error(
+            data?.error?.description ||
+              data?.error?.reason ||
+              `Razorpay order creation failed (${res.status})`,
+          );
+        }
+
+        return data;
+      },
+    },
+  };
 }
 
 /**

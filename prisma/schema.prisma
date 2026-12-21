@@ -4,7 +4,10 @@ datasource db {
 }
 
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client"
+  output     = "../src/generated/standalone-client"
+  runtime    = "workerd"
+  engineType = "client"
 }
 
 // 1. Subjects

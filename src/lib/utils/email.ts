@@ -1,30 +1,16 @@
 /**
- * Shared email utility — sends emails directly via SMTP using nodemailer.
- * Bypasses Frappe's email queue entirely for reliable, immediate delivery.
+ * Shared email utility — Workers-compatible transactional email delivery.
  *
- * Supports up to 3 SMTP accounts with automatic failover:
- *   Account 1 fails → tries Account 2 → tries Account 3.
- *
- * Env vars (per account, suffix _1 / _2 / _3):
- *   SMTP_HOST_1, SMTP_PORT_1, SMTP_USER_1, SMTP_PASS_1, SMTP_FROM_1
- *   SMTP_HOST_2, SMTP_PORT_2, SMTP_USER_2, SMTP_PASS_2, SMTP_FROM_2
- *   SMTP_HOST_3, SMTP_PORT_3, SMTP_USER_3, SMTP_PASS_3, SMTP_FROM_3
- *
- * Backward-compatible: falls back to legacy SMTP_HOST/SMTP_USER/… if _1 vars are missing.
+ * Delivery strategy:
+ *   1. If `RESEND_API_KEY` is configured, sends over HTTPS via Resend REST API
+ *      (recommended for Cloudflare Workers so outbound SMTP isn't throttled).
+ *   2. Otherwise, falls back to direct SMTP with automatic 3-account failover
+ *      (`SMTP_*_1` -> `SMTP_*_2` -> `SMTP_*_3` -> legacy `SMTP_*`) via `worker-mailer`
+ *      using `cloudflare:sockets` / TCP sockets.
  */
 
-import nodemailer from "nodemailer";
-import dns from "dns";
-
-// Ensure Node defaults to IPv4 resolution first, preventing IPv6 timeouts on local/ISP networks
-try {
-  dns.setDefaultResultOrder("ipv4first");
-} catch {
-  // Ignore in environments where setDefaultResultOrder is not supported
-}
-/* ------------------------------------------------------------------ */
-/*  SMTP account types & loading                                      */
-/* ------------------------------------------------------------------ */
+import { WorkerMailer } from "worker-mailer";
+import { getRuntimeEnv } from "@/lib/server/cloudflareEnv";
 
 interface SmtpAccount {
   host: string;
@@ -34,80 +20,56 @@ interface SmtpAccount {
   from: string;
 }
 
-/** Read accounts from env once, cache in module scope. */
-let _accounts: SmtpAccount[] | null = null;
+function parseAddress(raw: string): { name?: string; email: string } {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    const name = match[1].replace(/^["']|["']$/g, "").trim();
+    const email = match[2].trim();
+    return name ? { name, email } : { email };
+  }
+  return { email: trimmed };
+}
 
-function loadSmtpAccounts(): SmtpAccount[] {
-  if (_accounts) return _accounts;
-
+async function loadSmtpAccounts(): Promise<SmtpAccount[]> {
   const accounts: SmtpAccount[] = [];
 
   for (const suffix of ["_1", "_2", "_3"]) {
-    const user = process.env[`SMTP_USER${suffix}`];
-    const pass = process.env[`SMTP_PASS${suffix}`];
+    const user = await getRuntimeEnv(`SMTP_USER${suffix}`);
+    const pass = await getRuntimeEnv(`SMTP_PASS${suffix}`);
     if (!user || !pass) continue;
 
     accounts.push({
-      host: process.env[`SMTP_HOST${suffix}`] || "smtp.gmail.com",
-      port: parseInt(process.env[`SMTP_PORT${suffix}`] || "587", 10),
+      host: (await getRuntimeEnv(`SMTP_HOST${suffix}`)) || "smtp.gmail.com",
+      port: parseInt((await getRuntimeEnv(`SMTP_PORT${suffix}`)) || "587", 10),
       user,
       pass,
-      from: process.env[`SMTP_FROM${suffix}`] || user,
+      from: (await getRuntimeEnv(`SMTP_FROM${suffix}`)) || user,
     });
   }
 
-  // Backward compat: accept legacy SMTP_USER / SMTP_PASS if no _1 vars
   if (accounts.length === 0) {
-    const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS;
+    const user = await getRuntimeEnv("SMTP_USER");
+    const pass = await getRuntimeEnv("SMTP_PASS");
     if (user && pass) {
       accounts.push({
-        host: process.env.SMTP_HOST || "smtp.gmail.com",
-        port: parseInt(process.env.SMTP_PORT || "587", 10),
+        host: (await getRuntimeEnv("SMTP_HOST")) || "smtp.gmail.com",
+        port: parseInt((await getRuntimeEnv("SMTP_PORT")) || "587", 10),
         user,
         pass,
-        from: process.env.SMTP_FROM || user,
+        from: (await getRuntimeEnv("SMTP_FROM")) || user,
       });
     }
   }
 
   if (accounts.length === 0) {
-    throw new Error("No SMTP accounts configured. Set SMTP_USER_1/SMTP_PASS_1 (or legacy SMTP_USER/SMTP_PASS).");
+    throw new Error(
+      "No email transport configured. Set RESEND_API_KEY or SMTP_USER_1/SMTP_PASS_1 (or legacy SMTP_USER/SMTP_PASS).",
+    );
   }
 
-  _accounts = accounts;
-  console.log(`[email] Loaded ${accounts.length} SMTP account(s): ${accounts.map((a) => a.user).join(", ")}`);
-  return _accounts;
+  return accounts;
 }
-
-/* ------------------------------------------------------------------ */
-/*  Transporter cache (one per account)                               */
-/* ------------------------------------------------------------------ */
-
-const _transporters = new Map<string, nodemailer.Transporter>();
-
-function getTransporter(account: SmtpAccount): nodemailer.Transporter {
-  let t = _transporters.get(account.user);
-  if (!t) {
-    t = nodemailer.createTransport({
-      host: account.host,
-      port: account.port,
-      secure: account.port === 465,
-      auth: { user: account.user, pass: account.pass },
-      // Force IPv4 to avoid connect ETIMEDOUT when ISP has unroutable IPv6
-      family: 4,
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-    } as nodemailer.TransportOptions);
-    _transporters.set(account.user, t);
-  }
-  return t;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Public API                                                        */
-/* ------------------------------------------------------------------ */
 
 export interface SendEmailOptions {
   to: string;
@@ -120,41 +82,108 @@ export interface SendEmailOptions {
   }>;
 }
 
+function toBase64(content: Buffer | string): string {
+  return Buffer.isBuffer(content)
+    ? content.toString("base64")
+    : Buffer.from(content, "utf-8").toString("base64");
+}
+
+async function sendViaResend(apiKey: string, opts: SendEmailOptions): Promise<{ messageId: string }> {
+  const from =
+    (await getRuntimeEnv("RESEND_FROM")) ||
+    (await getRuntimeEnv("SMTP_FROM_1")) ||
+    "SmartUp ERP <no-reply@smartuplearning.net>";
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [opts.to],
+      subject: opts.subject,
+      html: opts.html,
+      ...(opts.attachments?.length
+        ? {
+            attachments: opts.attachments.map((att) => ({
+              filename: att.filename,
+              content: toBase64(att.content),
+            })),
+          }
+        : {}),
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Resend API error ${res.status}: ${errText.slice(0, 300)}`);
+  }
+
+  const json = (await res.json().catch(() => ({}))) as { id?: string };
+  return { messageId: json.id || `resend_${crypto.randomUUID()}` };
+}
+
 /**
- * Send an email with automatic failover across configured SMTP accounts.
- * Tries each account sequentially; returns on the first success.
- * Throws only when ALL accounts fail.
+ * Send an email via HTTP API (if `RESEND_API_KEY` is set) or automatic failover
+ * across configured SMTP accounts using `worker-mailer`.
  */
 export async function sendEmail(opts: SendEmailOptions): Promise<{ messageId: string }> {
-  const accounts = loadSmtpAccounts();
+  const resendApiKey = await getRuntimeEnv("RESEND_API_KEY");
+  if (resendApiKey) {
+    return sendViaResend(resendApiKey, opts);
+  }
+
+  const accounts = await loadSmtpAccounts();
   const errors: Array<{ user: string; error: string }> = [];
 
   for (const account of accounts) {
     try {
-      const transporter = getTransporter(account);
-      const info = await transporter.sendMail({
-        from: account.from,
-        to: opts.to,
-        subject: opts.subject,
-        html: opts.html,
-        attachments: opts.attachments,
+      const mailer = await WorkerMailer.connect({
+        host: account.host,
+        port: account.port,
+        secure: account.port === 465,
+        startTls: account.port !== 465,
+        credentials: {
+          username: account.user,
+          password: account.pass,
+        },
+        authType: ["plain", "login"],
+        socketTimeoutMs: 10000,
+        responseTimeoutMs: 15000,
       });
 
-      console.log(`[email] Sent to ${opts.to} via ${account.user} — messageId: ${info.messageId}`);
-      return { messageId: info.messageId };
+      try {
+        await mailer.send({
+          from: parseAddress(account.from),
+          to: opts.to,
+          subject: opts.subject,
+          html: opts.html,
+          attachments: opts.attachments?.map((att) => ({
+            filename: att.filename,
+            content: toBase64(att.content),
+            mimeType: att.contentType,
+          })),
+        });
+      } finally {
+        await mailer.close().catch(() => {});
+      }
+
+      const messageId = `wm_${crypto.randomUUID()}`;
+      console.log(`[email] Sent to ${opts.to} via ${account.user} — messageId: ${messageId}`);
+      return { messageId };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[email] Account ${account.user} failed for ${opts.to}: ${msg}`);
       errors.push({ user: account.user, error: msg });
-
-      // Reset cached transporter so next request gets a fresh connection
-      _transporters.delete(account.user);
     }
   }
 
-  // All accounts exhausted
   const detail = errors.map((e) => `${e.user}: ${e.error}`).join(" | ");
-  throw new Error(`All ${accounts.length} SMTP account(s) failed to send to ${opts.to}. Details → ${detail}`);
+  throw new Error(
+    `All ${accounts.length} SMTP account(s) failed to send to ${opts.to}. Details -> ${detail}`,
+  );
 }
 
 /**
@@ -213,4 +242,3 @@ export async function fetchPaymentEntryPDF(paymentEntryId: string): Promise<Buff
     return null;
   }
 }
-

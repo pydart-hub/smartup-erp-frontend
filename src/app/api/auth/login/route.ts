@@ -1,125 +1,128 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
-import axios from "axios";
 import { getSalesUserBranches } from "@/lib/utils/constants";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+async function frappeFetchJson<T = Record<string, unknown>>(
+  url: string,
+  init: RequestInit,
+): Promise<{ status: number; data: T }> {
+  const res = await fetch(url, { ...init, cache: "no-store" });
+  const data = (await res.json().catch(() => ({}))) as T;
+  if (!res.ok) {
+    const err = new Error(`Frappe HTTP ${res.status}`) as Error & {
+      status?: number;
+      data?: T;
+    };
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return { status: res.status, data };
+}
 
 export async function POST(request: NextRequest) {
   try {
+    const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
+    const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
+    const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+
     const body = await request.json();
     const { email, password } = body;
 
     if (!email || !password) {
       return NextResponse.json(
         { error: "Email and password are required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    // 1. Verify credentials â€” Frappe returns 401 if wrong
-    await axios.post(
-      `${FRAPPE_URL}/api/method/login`,
-      { usr: email, pwd: password },
-      { headers: { "Content-Type": "application/json" } }
-    );
+    // 1. Verify credentials — Frappe returns 401 if wrong
+    await frappeFetchJson(`${FRAPPE_URL}/api/method/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ usr: email, pwd: password }),
+    });
 
     // 2. Use server admin token to fetch full User document
-    //    The User doc includes a `roles` child table â€” no separate get_list needed
     const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
+    const adminHeaders = {
+      Authorization: adminAuth,
+      "Content-Type": "application/json",
+    };
 
-    const userResponse = await axios.get(
+    const userResponse = await frappeFetchJson<{ data?: Record<string, unknown> }>(
       `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(email)}`,
-      {
-        headers: {
-          Authorization: adminAuth,
-          "Content-Type": "application/json",
-        },
-      }
+      { headers: adminHeaders },
     );
 
-    const userData = userResponse.data?.data;
+    const userData = userResponse.data?.data as
+      | {
+          name?: string;
+          email?: string;
+          full_name?: string;
+          user_image?: string;
+          role_profile_name?: string;
+          api_key?: string;
+          roles?: Array<{ role: string; name?: string }>;
+        }
+      | undefined;
     if (!userData) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // 3. Extract roles from the User doc's roles child table
-    const roles = (userData.roles || []).map((r: { role: string }) => r.role);
+    const roles = (userData.roles || []).map((r) => r.role);
 
     // 4. Generate fresh API key/secret for this user via admin token.
-    //    generate_keys returns ONLY api_secret in its response.
-    //    api_key lives on the User doc â€” if the user already has one, Frappe keeps it;
-    //    otherwise generate_keys creates one. We read it from the User doc after the call.
     let apiKey = "";
     let apiSecret = "";
     try {
-      // NOTE: Must use native fetch (not axios) here.
-      // axios + Node.js http module injects "Expect: 100-continue" at the socket
-      // level which Frappe Cloud rejects with 417 Expectation Failed.
       const keysRes = await fetch(
         `${FRAPPE_URL}/api/method/frappe.core.doctype.user.user.generate_keys?user=${encodeURIComponent(email)}`,
         {
           method: "POST",
-          headers: {
-            Authorization: adminAuth,
-            "Content-Type": "application/json",
-          },
-        }
+          headers: adminHeaders,
+          cache: "no-store",
+        },
       );
       if (!keysRes.ok) {
         throw new Error(`generate_keys returned ${keysRes.status}`);
       }
-      const keysData = await keysRes.json();
+      const keysData = (await keysRes.json()) as { message?: { api_secret?: string } };
       apiSecret = keysData?.message?.api_secret || "";
 
-      // generate_keys may have created/updated the api_key on the User doc.
-      // Re-fetch just the api_key field to get the current value.
-      const keyRefetch = await axios.get(
-        `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(email)}`,
-        {
-          params: { fields: JSON.stringify(["api_key"]) },
-          headers: {
-            Authorization: adminAuth,
-            "Content-Type": "application/json",
-          },
-        }
+      const qs = new URLSearchParams({ fields: JSON.stringify(["api_key"]) });
+      const keyRefetch = await frappeFetchJson<{ data?: { api_key?: string } }>(
+        `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(email)}?${qs.toString()}`,
+        { headers: adminHeaders },
       );
       apiKey = keyRefetch.data?.data?.api_key || userData.api_key || "";
     } catch (keyErr) {
       console.warn("[login] generate_keys failed for", email, keyErr);
       apiKey = userData.api_key || "";
-      // apiSecret stays empty â€” proxy will fall back to admin credentials
     }
 
-    // 5. Fetch User Permission â†’ Company to know which branches this user can access
+    // 5. Fetch User Permission -> Company to know which branches this user can access
     let allowedCompanies: string[] = [];
     let defaultCompany = "";
     let allowedBatches: string[] = [];
     let defaultBatch = "";
     let mentorProfile = "";
     try {
-      const upResponse = await axios.get(
-        `${FRAPPE_URL}/api/resource/User Permission`,
-        {
-          params: {
-            filters: JSON.stringify([
-              ["user", "=", email],
-              ["allow", "in", ["Company", "Student Batch Name"]],
-            ]),
-            fields: JSON.stringify(["allow", "for_value", "is_default"]),
-            limit_page_length: 50,
-          },
-          headers: {
-            Authorization: adminAuth,
-            "Content-Type": "application/json",
-          },
-        }
-      );
-      const perms: { allow: string; for_value: string; is_default: number }[] =
-        upResponse.data?.data ?? [];
+      const upParams = new URLSearchParams({
+        filters: JSON.stringify([
+          ["user", "=", email],
+          ["allow", "in", ["Company", "Student Batch Name"]],
+        ]),
+        fields: JSON.stringify(["allow", "for_value", "is_default"]),
+        limit_page_length: "50",
+      });
+      const upResponse = await frappeFetchJson<{
+        data?: Array<{ allow: string; for_value: string; is_default: number }>;
+      }>(`${FRAPPE_URL}/api/resource/User Permission?${upParams.toString()}`, {
+        headers: adminHeaders,
+      });
+      const perms = upResponse.data?.data ?? [];
 
-      // Separate Company and Student Batch Name permissions
       const companyPerms = perms.filter((p) => p.allow === "Company");
       allowedCompanies = companyPerms.map((p) => p.for_value);
       defaultCompany =
@@ -149,82 +152,55 @@ export async function POST(request: NextRequest) {
     }
 
     // 6. Detect if user is an Instructor
-    //    Chain: User email â†’ Employee(user_id) â†’ Instructor(employee)
     let instructorName = "";
     let instructorDisplayName = "";
     try {
-      // Find Employee by user_id (email)
-      const empRes = await axios.get(
-        `${FRAPPE_URL}/api/resource/Employee`,
-        {
-          params: {
-            filters: JSON.stringify([["user_id", "=", email]]),
-            fields: JSON.stringify(["name", "employee_name"]),
-            limit_page_length: 1,
-          },
-          headers: {
-            Authorization: adminAuth,
-            "Content-Type": "application/json",
-          },
-        }
-      );
+      const empParams = new URLSearchParams({
+        filters: JSON.stringify([["user_id", "=", email]]),
+        fields: JSON.stringify(["name", "employee_name"]),
+        limit_page_length: "1",
+      });
+      const empRes = await frappeFetchJson<{
+        data?: Array<{ name: string; employee_name?: string }>;
+      }>(`${FRAPPE_URL}/api/resource/Employee?${empParams.toString()}`, {
+        headers: adminHeaders,
+      });
       const empData = empRes.data?.data?.[0];
       if (empData) {
-        // Check if this employee is linked to an Instructor
-        const instrRes = await axios.get(
-          `${FRAPPE_URL}/api/resource/Instructor`,
-          {
-            params: {
-              filters: JSON.stringify([["employee", "=", empData.name]]),
-              fields: JSON.stringify(["name", "instructor_name"]),
-              limit_page_length: 1,
-            },
-            headers: {
-              Authorization: adminAuth,
-              "Content-Type": "application/json",
-            },
-          }
-        );
+        const instrParams = new URLSearchParams({
+          filters: JSON.stringify([["employee", "=", empData.name]]),
+          fields: JSON.stringify(["name", "instructor_name"]),
+          limit_page_length: "1",
+        });
+        const instrRes = await frappeFetchJson<{
+          data?: Array<{ name: string; instructor_name?: string }>;
+        }>(`${FRAPPE_URL}/api/resource/Instructor?${instrParams.toString()}`, {
+          headers: adminHeaders,
+        });
         const instrData = instrRes.data?.data?.[0];
         if (instrData) {
           instructorName = instrData.name;
           instructorDisplayName = instrData.instructor_name || empData.employee_name || "";
-          // Keep instructor metadata for instructor-specific APIs, but do not
-          // add or promote the Instructor role unless it already exists on the user.
 
-          // 6b. Ensure ALL instructors (including BM+Instructor) have
-          //     "Academics User" role in Frappe.  Course Schedule and Student
-          //     Attendance DocType permissions require this role for
-          //     write/create â€” without it, the user cannot create schedules
-          //     or mark attendance even when acting in instructor mode.
           if (!roles.includes("Academics User")) {
             try {
-              const existingRoleRows = (userData.roles || []).map(
-                (r: { role: string; name?: string }) => ({
-                  role: r.role,
-                  ...(r.name ? { name: r.name } : {}),
-                })
-              );
+              const existingRoleRows = (userData.roles || []).map((r) => ({
+                role: r.role,
+                ...(r.name ? { name: r.name } : {}),
+              }));
               existingRoleRows.push({ role: "Academics User" });
-              await axios.put(
+              await frappeFetchJson(
                 `${FRAPPE_URL}/api/resource/User/${encodeURIComponent(email)}`,
-                { roles: existingRoleRows },
                 {
-                  headers: {
-                    Authorization: adminAuth,
-                    "Content-Type": "application/json",
-                  },
-                }
+                  method: "PUT",
+                  headers: adminHeaders,
+                  body: JSON.stringify({ roles: existingRoleRows }),
+                },
               );
               roles.push("Academics User");
-              console.log(
-                `[login] Added "Academics User" role to instructor ${email}`
-              );
+              console.log(`[login] Added "Academics User" role to instructor ${email}`);
             } catch (roleErr) {
-              console.warn(
-                `[login] Could not add Academics User role to ${email}:`,
-                roleErr
-              );
+              console.warn(`[login] Could not add Academics User role to ${email}:`, roleErr);
             }
           }
         }
@@ -234,19 +210,17 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const mentorRes = await axios.get(
-        `${FRAPPE_URL}/api/resource/Mentor Profile`,
-        {
-          params: {
-            filters: JSON.stringify([["user_id", "=", email], ["status", "=", "Active"]]),
-            fields: JSON.stringify(["name"]),
-            limit_page_length: 1,
-          },
-          headers: {
-            Authorization: adminAuth,
-            "Content-Type": "application/json",
-          },
-        }
+      const mentorParams = new URLSearchParams({
+        filters: JSON.stringify([
+          ["user_id", "=", email],
+          ["status", "=", "Active"],
+        ]),
+        fields: JSON.stringify(["name"]),
+        limit_page_length: "1",
+      });
+      const mentorRes = await frappeFetchJson<{ data?: Array<{ name?: string }> }>(
+        `${FRAPPE_URL}/api/resource/Mentor Profile?${mentorParams.toString()}`,
+        { headers: adminHeaders },
       );
       mentorProfile = mentorRes.data?.data?.[0]?.name || "";
     } catch (mentorErr) {
@@ -292,24 +266,22 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
+      maxAge: 60 * 60 * 24 * 7,
     });
 
     return response;
   } catch (error: unknown) {
-    const axiosError = error as { response?: { status: number; data?: { message?: string } } };
-    if (axiosError.response?.status === 401) {
+    const fetchError = error as { status?: number };
+    if (fetchError.status === 401) {
       return NextResponse.json(
         { error: "Invalid email or password" },
-        { status: 401 }
+        { status: 401 },
       );
     }
     console.error("Login error:", error);
     return NextResponse.json(
       { error: "An error occurred during login" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
-
-

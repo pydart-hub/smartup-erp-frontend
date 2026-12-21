@@ -4,8 +4,10 @@ datasource db {
 }
 
 generator client {
-  provider = "prisma-client-js"
-  output   = "../src/generated/levelup-client"
+  provider   = "prisma-client"
+  output     = "../src/generated/levelup-client"
+  runtime    = "workerd"
+  engineType = "client"
 }
 
 // 1. LevelUp Subjects

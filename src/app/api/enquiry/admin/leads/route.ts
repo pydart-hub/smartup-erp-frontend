@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enquiryDb } from "@/lib/enquiry/db";
+import { hasDatabaseConfig } from "@/lib/server/cloudflareEnv";
 import { verifyAdminToken } from "@/lib/scholar-admin-auth";
 import { verifyEnquiryAdminPassword } from "@/lib/enquiry/admin-auth";
 import { ENQUIRY_STATUSES } from "@/lib/enquiry/validation";
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  if (!process.env.ENQUIRY_DATABASE_URL) {
+  if (!(await hasDatabaseConfig("HYPERDRIVE_ENQUIRY", "ENQUIRY_DATABASE_URL"))) {
     return NextResponse.json(
       { error: "ENQUIRY_DATABASE_URL is not configured." },
       { status: 503 }

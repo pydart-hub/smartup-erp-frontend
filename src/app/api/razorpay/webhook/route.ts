@@ -3,10 +3,6 @@ import crypto from "crypto";
 import { getInvoiceCompany, getSalesOrderCompany } from "@/lib/utils/razorpay";
 import { reconcileRazorpayPayment } from "@/lib/payments/reconcileRazorpayPayment";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
-
 function getWebhookSecrets(): string[] {
   const secrets = new Set<string>();
 
@@ -44,9 +40,11 @@ export async function POST(request: NextRequest) {
     }
 
     const candidateSecrets = getWebhookSecrets();
+    const sigBuf = Buffer.from(signature, "utf-8");
     const isValid = candidateSecrets.some((secret) => {
       const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
-      return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+      const expectedBuf = Buffer.from(expected, "utf-8");
+      return expectedBuf.length === sigBuf.length && crypto.timingSafeEqual(expectedBuf, sigBuf);
     });
 
     if (!isValid) {
@@ -70,11 +68,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, message: "Ignored webhook event" });
     }
 
+    const frappeUrl = process.env.NEXT_PUBLIC_FRAPPE_URL!;
+    const adminAuth = `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`;
     const invoiceId = getInvoiceIdFromEvent(event);
     const salesOrder = getSalesOrderFromEvent(event);
     const company = getBranchCompanyFromEvent(event) ||
-      (invoiceId ? await getInvoiceCompany(invoiceId, FRAPPE_URL!, `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`) : null) ||
-      (salesOrder ? await getSalesOrderCompany(salesOrder, FRAPPE_URL!, `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`) : null);
+      (invoiceId ? await getInvoiceCompany(invoiceId, frappeUrl, adminAuth) : null) ||
+      (salesOrder ? await getSalesOrderCompany(salesOrder, frappeUrl, adminAuth) : null);
 
     const result = await reconcileRazorpayPayment({
       invoiceId: invoiceId || undefined,
