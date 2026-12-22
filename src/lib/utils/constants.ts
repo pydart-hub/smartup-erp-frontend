@@ -108,6 +108,7 @@ export interface NavItem {
 
 export const ACADEMIC_PLANNING_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/academic-planning", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/academic-planning/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Academic Performance", href: "/dashboard/academic-planning/academic-performance", icon: "TrendingUp", emoji: "📈" },
   { label: "Portion Completion", href: "/dashboard/academic-planning/portion-completion", icon: "BookOpen", emoji: "📖" },
   { label: "Course Schedule", href: "/dashboard/academic-planning/course-schedule", icon: "CalendarDays", emoji: "📅" },
@@ -116,6 +117,7 @@ export const ACADEMIC_PLANNING_NAV: NavItem[] = [
 
 export const CURRICULUM_DEPT_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/curriculum-dept", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/curriculum-dept/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Marks Entry", href: "/dashboard/curriculum-dept/marks-entry", icon: "Edit3", emoji: "📝" },
   { label: "Class Performance", href: "/dashboard/curriculum-dept/class-performance", icon: "Users", emoji: "👥" },
   {
@@ -149,6 +151,7 @@ export const CURRICULUM_DEPT_NAV: NavItem[] = [
 
 export const BRANCH_MANAGER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/branch-manager", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/branch-manager/punch", icon: "LogIn", emoji: "🕒" },
   {
     label: "Crash Course",
     href: "/dashboard/branch-manager/crash-course",
@@ -248,6 +251,8 @@ export const BRANCH_MANAGER_NAV: NavItem[] = [
 
 export const DIRECTOR_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/director", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/director/punch", icon: "LogIn", emoji: "🕒" },
+  { label: "Geofence Setup", href: "/dashboard/director/geofence", icon: "MapPin", emoji: "📍" },
   { label: "Crash Course", href: "/dashboard/director/crash-course", icon: "Zap", emoji: "⚡" },
   { label: "Branch Monitoring", href: "/dashboard/director/branch-monitoring", icon: "Target", emoji: "🎯" },
   { label: "Branch Checklists", href: "/dashboard/director/branch-checklists", icon: "ClipboardCheck", emoji: "📋" },
@@ -328,6 +333,7 @@ export const DIRECTOR_NAV: NavItem[] = [
 
 export const CLASS_INCHARGE_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/class-incharge", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/class-incharge/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Daily Checklist", href: "/dashboard/class-incharge/checklist", icon: "ClipboardList", emoji: "📋" },
   { label: "Attendance", href: "/dashboard/class-incharge/attendance", icon: "ClipboardCheck", emoji: "✅" },
   { label: "Absent Details", href: "/dashboard/class-incharge/absent", icon: "UserX", emoji: "🚫" },
@@ -338,6 +344,7 @@ export const CLASS_INCHARGE_NAV: NavItem[] = [
 
 export const INSTRUCTOR_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/instructor", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/instructor/punch", icon: "LogIn", emoji: "🕒" },
   { label: "My Assignments", href: "/dashboard/instructor/my-assignments", icon: "ClipboardList", emoji: "🗂️" },
   { label: "My Batches", href: "/dashboard/instructor/batches", icon: "Users", emoji: "👥" },
   { label: "Students", href: "/dashboard/instructor/students", icon: "GraduationCap", emoji: "👨‍🎓" },
@@ -364,11 +371,14 @@ export const PARENT_NAV: NavItem[] = [
 
 export const HR_MANAGER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/hr-manager", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "Geofence Setup", href: "/dashboard/hr-manager/geofence", icon: "MapPin", emoji: "📍" },
+  { label: "My Punch In/Out", href: "/dashboard/hr-manager/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Report", href: "/dashboard/hr-manager/report", icon: "FileBarChart", emoji: "📈" },
 ];
 
 export const SALES_USER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/sales-user", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/sales-user/punch", icon: "LogIn", emoji: "🕒" },
   {
     label: "Crash Course",
     href: "/dashboard/sales-user/crash-course",
@@ -398,6 +408,7 @@ export const SALES_USER_NAV: NavItem[] = [
 
 export const GENERAL_MANAGER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/general-manager", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/general-manager/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Crash Course", href: "/dashboard/director/crash-course", icon: "Zap", emoji: "⚡" },
   { label: "Branch Checklists", href: "/dashboard/general-manager/branch-checklists", icon: "ClipboardCheck", emoji: "📋" },
   { label: "Leaderboard", href: "/dashboard/general-manager/leaderboard", icon: "Trophy", emoji: "🏆" },
@@ -446,12 +457,14 @@ export const GENERAL_MANAGER_NAV: NavItem[] = [
 
 export const MENTOR_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/mentor", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/mentor/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Assigned Students", href: "/dashboard/mentor/students", icon: "GraduationCap", emoji: "👨‍🎓" },
   { label: "Feedback Logs", href: "/dashboard/mentor/feedback", icon: "ClipboardList", emoji: "📝" },
 ];
 
 export const CONTENT_ADMIN_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/content-admin", icon: "LayoutDashboard", emoji: "📊" },
+  { label: "My Punch In/Out", href: "/dashboard/content-admin/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Video Classes", href: "/dashboard/content-admin/video-classes", icon: "Video", emoji: "🎬" },
   { label: "Study Materials", href: "/dashboard/content-admin/study-materials", icon: "BookOpen", emoji: "📚" },
 ];

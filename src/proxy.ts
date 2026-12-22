@@ -175,6 +175,20 @@ export function proxy(request: NextRequest) {
       return NextResponse.redirect(new URL(primaryRoute, request.url));
     }
 
+    const canAccessHrAdmin = ["HR Manager", "HR User", "Director", "Management", "Administrator", "System Manager"].some(
+      (r) => roles.includes(r),
+    );
+    if (pathname.startsWith("/dashboard/hr-manager") && !canAccessHrAdmin) {
+      return NextResponse.redirect(new URL(primaryRoute, request.url));
+    }
+    if (pathname.startsWith("/dashboard/director/geofence") && !canAccessHrAdmin) {
+      return NextResponse.redirect(new URL(primaryRoute, request.url));
+    }
+    if (pathname.startsWith("/dashboard/branch-manager/employees/geofence")) {
+      const target = canAccessHrAdmin ? "/dashboard/hr-manager/geofence" : "/dashboard/branch-manager/punch";
+      return NextResponse.redirect(new URL(target, request.url));
+    }
+
     if (
       roles.includes("Instructor") &&
       !roles.includes("Branch Manager") &&

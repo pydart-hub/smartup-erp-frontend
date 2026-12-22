@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   GfenceClientError,
+  canUseStaffPunch,
   getErpSession,
   gfenceExchangeStaffSession,
   gfenceFetch,
@@ -13,6 +14,9 @@ export async function GET(request: NextRequest) {
   const session = getErpSession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canUseStaffPunch(session.roles)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -40,6 +44,9 @@ export async function POST(request: NextRequest) {
   const session = getErpSession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canUseStaffPunch(session.roles)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const body = (await request.json().catch(() => null)) as {

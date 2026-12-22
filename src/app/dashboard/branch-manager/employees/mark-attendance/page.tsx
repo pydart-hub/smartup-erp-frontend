@@ -19,7 +19,6 @@ import {
   Palmtree,
 } from "lucide-react";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
-import { GfenceBranchPanel } from "@/components/attendance/GfenceBranchPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -282,9 +281,6 @@ export default function MarkAttendancePage() {
           />
         </div>
       </div>
-
-      {/* G-Fence Live Check-Ins Strip */}
-      <GfenceBranchPanel selectedDate={selectedDate} />
 
       {/* Summary cards */}
       {!isLoading && employees.length > 0 && (

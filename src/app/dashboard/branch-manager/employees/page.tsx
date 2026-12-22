@@ -235,13 +235,7 @@ export default function EmployeesPage() {
           </p>
         </div>
         <div className="flex items-end gap-3">
-          {/* Manage Instructor Roles & Geofence links */}
-          <Link
-            href="/dashboard/branch-manager/employees/geofence"
-            className="h-10 px-4 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-all border bg-surface text-text-primary border-border-input hover:border-primary/40"
-          >
-            <Calendar className="h-4 w-4 text-primary" /> Geofence
-          </Link>
+          {/* Manage Instructor Roles link */}
           <Link
             href="/dashboard/branch-manager/employees/manage-instructors"
             className="h-10 px-4 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-all border bg-brand-wash text-primary border-primary/20 hover:border-primary/40"

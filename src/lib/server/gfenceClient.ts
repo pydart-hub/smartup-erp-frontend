@@ -22,12 +22,13 @@ export class GfenceClientError extends Error {
   }
 }
 
-const MANAGER_ROLES = new Set([
+const GFENCE_ADMIN_ROLES = new Set([
+  "HR Manager",
+  "HR User",
   "Director",
-  "Branch Manager",
+  "Management",
   "Administrator",
   "System Manager",
-  "HR Manager",
 ]);
 
 /** Parse and normalize the smartup_session cookie from an incoming request. */
@@ -73,8 +74,13 @@ export function getErpSession(request: NextRequest): ErpSessionUser | null {
   }
 }
 
-export function isGfenceManagerRole(roles: string[]): boolean {
-  return roles.some((r) => MANAGER_ROLES.has(r));
+export function isGfenceAdminRole(roles: string[]): boolean {
+  return roles.some((r) => GFENCE_ADMIN_ROLES.has(r));
+}
+
+export function canUseStaffPunch(roles: string[]): boolean {
+  if (roles.length === 0) return true;
+  return roles.some((r) => r !== "Parent");
 }
 
 export async function isFrappeCheckinSyncEnabled(): Promise<boolean> {

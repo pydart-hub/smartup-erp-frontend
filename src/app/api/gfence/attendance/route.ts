@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   GfenceClientError,
+  canUseStaffPunch,
   getErpSession,
   gfenceGetAttendance,
-  isGfenceManagerRole,
+  isGfenceAdminRole,
 } from "@/lib/server/gfenceClient";
 
 export async function GET(request: NextRequest) {
@@ -11,17 +12,20 @@ export async function GET(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!canUseStaffPunch(session.roles)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const sp = request.nextUrl.searchParams;
-  const isManager = isGfenceManagerRole(session.roles);
+  const isAdmin = isGfenceAdminRole(session.roles);
   const requestedEmail = sp.get("email")?.trim().toLowerCase();
 
   try {
     const data = await gfenceGetAttendance({
       from: sp.get("from") || undefined,
       to: sp.get("to") || undefined,
-      branchCode: sp.get("branchCode") || undefined,
-      email: isManager ? requestedEmail : session.email,
+      branchCode: isAdmin ? sp.get("branchCode") || undefined : undefined,
+      email: isAdmin ? requestedEmail : session.email,
       limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
     });
     return NextResponse.json({ data });

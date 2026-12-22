@@ -4,13 +4,16 @@ import {
   getErpSession,
   gfenceListBranches,
   gfenceUpsertBranch,
-  isGfenceManagerRole,
+  isGfenceAdminRole,
 } from "@/lib/server/gfenceClient";
 
 export async function GET(request: NextRequest) {
   const session = getErpSession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isGfenceAdminRole(session.roles)) {
+    return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
   }
 
   try {
@@ -29,8 +32,8 @@ export async function POST(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!isGfenceManagerRole(session.roles)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isGfenceAdminRole(session.roles)) {
+    return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
   }
 
   const body = await request.json().catch(() => null);
