@@ -21,6 +21,7 @@ interface GoogleGeofenceMapPickerProps {
   userLng?: number | null;
   focusRequest?: { lat: number; lng: number; zoom?: number; key: number } | null;
   readOnly?: boolean;
+  lockedLabel?: string;
   height?: number;
   onChangeCoordinates?: (lat: number, lng: number) => void;
   onChangeRadius?: (radiusMeters: number) => void;
@@ -40,6 +41,7 @@ interface GoogleMapsEventListener {
 type MarkerInstance = {
   setPosition: (pos: GeoPoint) => void;
   setMap: (map: unknown) => void;
+  setDraggable: (draggable: boolean) => void;
   addListener: (event: string, cb: () => void) => GoogleMapsEventListener;
   getPosition: () => GoogleMapsLatLng | undefined;
 };
@@ -60,6 +62,7 @@ interface GoogleMapsNamespace {
     Circle: new (opts: Record<string, unknown>) => {
       setCenter: (pos: GeoPoint) => void;
       setRadius: (r: number) => void;
+      setEditable: (editable: boolean) => void;
       setMap: (map: unknown) => void;
       getCenter: () => GoogleMapsLatLng | undefined;
       getRadius: () => number;
@@ -176,6 +179,7 @@ export function GoogleGeofenceMapPicker({
   userLng,
   focusRequest,
   readOnly = false,
+  lockedLabel,
   height = 380,
   onChangeCoordinates,
   onChangeRadius,
@@ -200,6 +204,7 @@ export function GoogleGeofenceMapPicker({
   const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
 
   const latestCallbacksRef = useRef({
+    readOnly,
     boundaryType,
     polygon,
     onChangeCoordinates,
@@ -207,6 +212,7 @@ export function GoogleGeofenceMapPicker({
     onChangePolygon,
   });
   latestCallbacksRef.current = {
+    readOnly,
     boundaryType,
     polygon,
     onChangeCoordinates,
@@ -272,43 +278,47 @@ export function GoogleGeofenceMapPicker({
     });
     mapRef.current = map;
 
-    if (!readOnly) {
-      map.addListener("click", (e) => {
-        if (!e.latLng) return;
-        const clickLat = Number(e.latLng.lat().toFixed(6));
-        const clickLng = Number(e.latLng.lng().toFixed(6));
-        const cb = latestCallbacksRef.current;
+    map.addListener("click", (e) => {
+      if (!e.latLng || latestCallbacksRef.current.readOnly) return;
+      const clickLat = Number(e.latLng.lat().toFixed(6));
+      const clickLng = Number(e.latLng.lng().toFixed(6));
+      const cb = latestCallbacksRef.current;
 
-        if (cb.boundaryType === "POLYGON" && cb.onChangePolygon) {
-          const next = [...cb.polygon, { lat: clickLat, lng: clickLng }];
-          cb.onChangePolygon(next);
-          const centroid = computeCentroid(next);
-          if (centroid) {
-            cb.onChangeCoordinates?.(centroid.lat, centroid.lng);
-          }
-        } else {
-          cb.onChangeCoordinates?.(clickLat, clickLng);
+      if (cb.boundaryType === "POLYGON" && cb.onChangePolygon) {
+        const next = [...cb.polygon, { lat: clickLat, lng: clickLng }];
+        cb.onChangePolygon(next);
+        const centroid = computeCentroid(next);
+        if (centroid) {
+          cb.onChangeCoordinates?.(centroid.lat, centroid.lng);
         }
-      });
-
-      if (searchInputRef.current && gm.places?.Autocomplete) {
-        const ac = new gm.places.Autocomplete(searchInputRef.current, {
-          fields: ["geometry", "name", "formatted_address"],
-        });
-        ac.addListener("place_changed", () => {
-          const place = ac.getPlace();
-          const loc = place.geometry?.location;
-          if (!loc) return;
-          const pLat = Number(loc.lat().toFixed(6));
-          const pLng = Number(loc.lng().toFixed(6));
-          map.setCenter({ lat: pLat, lng: pLng });
-          map.setZoom(18);
-          latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
-          setSearchFeedback(null);
-        });
+      } else {
+        cb.onChangeCoordinates?.(clickLat, clickLng);
       }
-    }
-  }, [mapsReady, readOnly, satellite, lat, lng]);
+    });
+  }, [mapsReady, satellite, lat, lng]);
+
+  // Attach Places Autocomplete when search input is mounted in edit mode
+  useEffect(() => {
+    if (!mapsReady || readOnly || !mapRef.current || !searchInputRef.current) return;
+    const gm = window.google?.maps;
+    if (!gm?.places?.Autocomplete) return;
+    const map = mapRef.current;
+    const ac = new gm.places.Autocomplete(searchInputRef.current, {
+      fields: ["geometry", "name", "formatted_address"],
+    });
+    const listener = ac.addListener("place_changed", () => {
+      const place = ac.getPlace();
+      const loc = place.geometry?.location;
+      if (!loc) return;
+      const pLat = Number(loc.lat().toFixed(6));
+      const pLng = Number(loc.lng().toFixed(6));
+      map.setCenter({ lat: pLat, lng: pLng });
+      map.setZoom(18);
+      latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
+      setSearchFeedback(null);
+    });
+    return () => listener.remove();
+  }, [mapsReady, readOnly]);
 
   // Toggle satellite / street view
   useEffect(() => {
@@ -338,19 +348,19 @@ export function GoogleGeofenceMapPicker({
           draggable: !readOnly,
           title: readOnly ? "Branch Center" : "Drag to move branch pin",
         });
-        if (!readOnly) {
-          markerRef.current.addListener("dragend", () => {
-            const p = markerRef.current?.getPosition();
-            if (!p) return;
-            latestCallbacksRef.current.onChangeCoordinates?.(
-              Number(p.lat().toFixed(6)),
-              Number(p.lng().toFixed(6)),
-            );
-          });
-        }
+        markerRef.current.addListener("dragend", () => {
+          if (latestCallbacksRef.current.readOnly) return;
+          const p = markerRef.current?.getPosition();
+          if (!p) return;
+          latestCallbacksRef.current.onChangeCoordinates?.(
+            Number(p.lat().toFixed(6)),
+            Number(p.lng().toFixed(6)),
+          );
+        });
       } else {
         markerRef.current.setMap(map);
         markerRef.current.setPosition(centerPos);
+        markerRef.current.setDraggable(!readOnly);
       }
     } else if (markerRef.current) {
       markerRef.current.setMap(null);
@@ -372,25 +382,26 @@ export function GoogleGeofenceMapPicker({
           fillColor: "#0D9488",
           fillOpacity: 0.16,
         });
-        if (!readOnly) {
-          circleRef.current.addListener("radius_changed", () => {
-            const r = circleRef.current?.getRadius();
-            if (r && Number.isFinite(r)) {
-              latestCallbacksRef.current.onChangeRadius?.(Math.max(10, Math.round(r)));
-            }
-          });
-          circleRef.current.addListener("center_changed", () => {
-            const c = circleRef.current?.getCenter();
-            if (!c) return;
-            latestCallbacksRef.current.onChangeCoordinates?.(
-              Number(c.lat().toFixed(6)),
-              Number(c.lng().toFixed(6)),
-            );
-          });
-        }
+        circleRef.current.addListener("radius_changed", () => {
+          if (latestCallbacksRef.current.readOnly) return;
+          const r = circleRef.current?.getRadius();
+          if (r && Number.isFinite(r)) {
+            latestCallbacksRef.current.onChangeRadius?.(Math.max(10, Math.round(r)));
+          }
+        });
+        circleRef.current.addListener("center_changed", () => {
+          if (latestCallbacksRef.current.readOnly) return;
+          const c = circleRef.current?.getCenter();
+          if (!c) return;
+          latestCallbacksRef.current.onChangeCoordinates?.(
+            Number(c.lat().toFixed(6)),
+            Number(c.lng().toFixed(6)),
+          );
+        });
       } else {
         circleRef.current.setMap(map);
         circleRef.current.setCenter(centerPos);
+        circleRef.current.setEditable(!readOnly);
         if (Math.abs(circleRef.current.getRadius() - safeRadius) > 0.5) {
           circleRef.current.setRadius(safeRadius);
         }
@@ -700,14 +711,19 @@ export function GoogleGeofenceMapPicker({
           </button>
         </div>
 
-        {!readOnly && (
+        {!readOnly ? (
           <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 rounded-[8px] bg-surface/90 backdrop-blur px-2.5 py-1.5 border border-border-light shadow-sm text-[11px] text-text-secondary flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 text-primary flex-shrink-0" />
             {boundaryType === "POLYGON"
               ? `Click map to add corner points (${polygon.length} selected · min 3 · drag pin to adjust)`
               : "Click map or drag pin / circle edges to set center & radius"}
           </div>
-        )}
+        ) : lockedLabel ? (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 rounded-[8px] bg-surface/90 backdrop-blur px-2.5 py-1.5 border border-border-light shadow-sm text-[11px] text-text-secondary flex items-center gap-1.5">
+            <MapPin className="h-3.5 w-3.5 text-success flex-shrink-0" />
+            {lockedLabel}
+          </div>
+        ) : null}
       </div>
 
       {!readOnly && boundaryType === "POLYGON" && polygon.length > 0 && (

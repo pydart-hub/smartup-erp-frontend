@@ -10,6 +10,9 @@ import {
   AlertTriangle,
   Save,
   LocateFixed,
+  Lock,
+  Pencil,
+  Plus,
 } from "lucide-react";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
 import { Badge } from "@/components/ui/Badge";
@@ -61,6 +64,7 @@ export function GfenceAdminConsole() {
   const [radiusMeters, setRadiusMeters] = useState("150");
   const [polygonPoints, setPolygonPoints] = useState<GeoPoint[]>([]);
   const [isConfiguredBranch, setIsConfiguredBranch] = useState(false);
+  const [isBoundaryLocked, setIsBoundaryLocked] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsFix, setGpsFix] = useState<{ lat: number; lng: number; accuracyMeters: number; source: string } | null>(null);
   const [gpsStatusMsg, setGpsStatusMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -90,14 +94,30 @@ export function GfenceAdminConsole() {
     retry: false,
   });
 
-  const loadBranchIntoForm = (branchName: string, abbr?: string, list?: GfenceBranchRecord[]) => {
-    const match = (list ?? []).find(
+  const findConfiguredMatch = (
+    branchName: string,
+    abbr?: string,
+    list?: GfenceBranchRecord[],
+  ): GfenceBranchRecord | undefined =>
+    (list ?? []).find(
       (b) =>
         b.name.toLowerCase() === branchName.toLowerCase() ||
         (abbr && b.code && b.code.toLowerCase() === abbr.toLowerCase()),
     );
+
+  const unconfiguredErpBranches = useMemo(
+    () =>
+      filteredErpBranches.filter(
+        (b) => !findConfiguredMatch(b.name, b.abbr, branchesRes?.branches),
+      ),
+    [filteredErpBranches, branchesRes?.branches],
+  );
+
+  const loadBranchIntoForm = (branchName: string, abbr?: string, list?: GfenceBranchRecord[]) => {
+    const match = findConfiguredMatch(branchName, abbr, list);
     if (match) {
       setIsConfiguredBranch(true);
+      setIsBoundaryLocked(true);
       setBranchCode(match.code || abbr || "");
       setLat(match.lat != null ? String(match.lat) : "9.9675");
       setLng(match.lng != null ? String(match.lng) : "76.2981");
@@ -110,6 +130,7 @@ export function GfenceAdminConsole() {
       }
     } else {
       setIsConfiguredBranch(false);
+      setIsBoundaryLocked(false);
       if (abbr) setBranchCode(abbr);
       setPolygonPoints([]);
       setBoundaryType("POLYGON");
@@ -117,12 +138,15 @@ export function GfenceAdminConsole() {
   };
 
   useEffect(() => {
-    if (!selectedErpBranch && filteredErpBranches.length > 0) {
-      const first = filteredErpBranches[0];
-      setSelectedErpBranch(first.name);
-      loadBranchIntoForm(first.name, first.abbr, branchesRes?.branches);
+    if (branchesLoading) return;
+    if (!selectedErpBranch) {
+      const target = unconfiguredErpBranches[0] ?? filteredErpBranches[0];
+      if (target) {
+        setSelectedErpBranch(target.name);
+        loadBranchIntoForm(target.name, target.abbr, branchesRes?.branches);
+      }
     }
-  }, [filteredErpBranches, selectedErpBranch, branchesRes?.branches]);
+  }, [branchesLoading, unconfiguredErpBranches, filteredErpBranches, selectedErpBranch, branchesRes?.branches]);
 
   useEffect(() => {
     if (selectedErpBranch && branchesRes?.branches) {
@@ -181,9 +205,10 @@ export function GfenceAdminConsole() {
     },
     onSuccess: (res) => {
       setIsConfiguredBranch(true);
+      setIsBoundaryLocked(true);
       setFeedback({
         kind: "ok",
-        text: `${res.created ? "Created" : "Updated"} ${boundaryType} geofence for "${String(res.branch.name)}".`,
+        text: `${res.created ? "Created" : "Updated"} ${boundaryType} geofence for "${String(res.branch.name)}" (boundary locked).`,
       });
       queryClient.invalidateQueries({ queryKey: ["gfence-branches"] });
     },
@@ -272,38 +297,91 @@ export function GfenceAdminConsole() {
         <Card className="xl:col-span-5">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Branch Geofence Coordinates &amp; Staff Sync</CardTitle>
-            <Badge variant={isConfiguredBranch ? "success" : "default"} className="text-[10px]">
-              {isConfiguredBranch ? "Configured" : "Not Configured Yet"}
+            <Badge
+              variant={isConfiguredBranch ? (isBoundaryLocked ? "success" : "warning") : "default"}
+              className="text-[10px]"
+            >
+              {isConfiguredBranch
+                ? isBoundaryLocked
+                  ? "Configured · Locked"
+                  : "Editing Boundary"
+                : "Not Configured Yet"}
             </Badge>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="text-xs font-medium text-text-secondary">Select ERP Branch</label>
-                {filteredErpBranches.length > 0 ? (
-                  <select
-                    value={selectedErpBranch}
-                    onChange={(e) => setSelectedErpBranch(e.target.value)}
-                    className="mt-1 w-full h-10 rounded-[10px] border border-border-input bg-surface px-3 text-sm text-text-primary"
-                  >
-                    {filteredErpBranches.map((b) => (
-                      <option key={b.name} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                {isConfiguredBranch ? (
+                  <div className="rounded-[10px] border border-border-light bg-app-bg p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-medium text-text-secondary">
+                        Configured Branch
+                      </p>
+                      <p className="text-sm font-semibold text-text-primary">
+                        {selectedErpBranch}
+                      </p>
+                    </div>
+                    {unconfiguredErpBranches.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const next = unconfiguredErpBranches[0]!;
+                          setSelectedErpBranch(next.name);
+                          loadBranchIntoForm(next.name, next.abbr, branchesRes?.branches);
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        Setup Unconfigured ({unconfiguredErpBranches.length})
+                      </Button>
+                    )}
+                  </div>
                 ) : (
-                  <Input
-                    value={selectedErpBranch}
-                    onChange={(e) => setSelectedErpBranch(e.target.value)}
-                    placeholder="Smart Up Kadavanthara"
-                  />
+                  <>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-text-secondary">
+                        Select Unconfigured ERP Branch
+                      </label>
+                      <span className="text-[11px] text-text-tertiary">
+                        {unconfiguredErpBranches.length} remaining
+                      </span>
+                    </div>
+                    {unconfiguredErpBranches.length > 0 ? (
+                      <select
+                        value={selectedErpBranch}
+                        onChange={(e) => setSelectedErpBranch(e.target.value)}
+                        className="mt-1 w-full h-10 rounded-[10px] border border-border-input bg-surface px-3 text-sm text-text-primary"
+                      >
+                        {unconfiguredErpBranches.map((b) => (
+                          <option key={b.name} value={b.name}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : filteredErpBranches.length > 0 ? (
+                      <p className="mt-1 text-xs text-success bg-success/10 border border-success/20 rounded-[8px] px-3 py-2">
+                        All ERP branches are already configured. Click a branch card below to view or edit its boundary.
+                      </p>
+                    ) : (
+                      <Input
+                        value={selectedErpBranch}
+                        onChange={(e) => setSelectedErpBranch(e.target.value)}
+                        placeholder="Smart Up Kadavanthara"
+                      />
+                    )}
+                  </>
                 )}
               </div>
 
               <div>
                 <label className="text-xs font-medium text-text-secondary">Branch Code</label>
-                <Input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="KADV" />
+                <Input
+                  value={branchCode}
+                  onChange={(e) => setBranchCode(e.target.value)}
+                  placeholder="KADV"
+                  disabled={isBoundaryLocked}
+                />
               </div>
 
               <div>
@@ -311,8 +389,9 @@ export function GfenceAdminConsole() {
                 <div className="mt-1 grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
+                    disabled={isBoundaryLocked}
                     onClick={() => setBoundaryType("POLYGON")}
-                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
+                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors disabled:opacity-60 ${
                       boundaryType === "POLYGON"
                         ? "bg-primary text-white border-primary"
                         : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
@@ -322,8 +401,9 @@ export function GfenceAdminConsole() {
                   </button>
                   <button
                     type="button"
+                    disabled={isBoundaryLocked}
                     onClick={() => setBoundaryType("CIRCLE")}
-                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
+                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors disabled:opacity-60 ${
                       boundaryType === "CIRCLE"
                         ? "bg-primary text-white border-primary"
                         : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
@@ -336,11 +416,19 @@ export function GfenceAdminConsole() {
 
               <div>
                 <label className="text-xs font-medium text-text-secondary">Latitude</label>
-                <Input value={lat} onChange={(e) => setLat(e.target.value)} />
+                <Input
+                  value={lat}
+                  onChange={(e) => setLat(e.target.value)}
+                  disabled={isBoundaryLocked}
+                />
               </div>
               <div>
                 <label className="text-xs font-medium text-text-secondary">Longitude</label>
-                <Input value={lng} onChange={(e) => setLng(e.target.value)} />
+                <Input
+                  value={lng}
+                  onChange={(e) => setLng(e.target.value)}
+                  disabled={isBoundaryLocked}
+                />
               </div>
 
               {boundaryType === "CIRCLE" && (
@@ -355,13 +443,15 @@ export function GfenceAdminConsole() {
                       min={20}
                       max={1000}
                       step={10}
+                      disabled={isBoundaryLocked}
                       value={Math.min(1000, Math.max(20, parsedRadius))}
                       onChange={(e) => setRadiusMeters(e.target.value)}
-                      className="flex-1 accent-primary"
+                      className="flex-1 accent-primary disabled:opacity-60"
                     />
                     <Input
                       value={radiusMeters}
                       onChange={(e) => setRadiusMeters(e.target.value)}
+                      disabled={isBoundaryLocked}
                       className="w-24"
                     />
                   </div>
@@ -370,18 +460,59 @@ export function GfenceAdminConsole() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                onClick={() => saveBranchMut.mutate()}
-                disabled={saveBranchMut.isPending || !selectedErpBranch.trim()}
-              >
-                <Save className="h-4 w-4 mr-1.5" />
-                {saveBranchMut.isPending ? "Saving..." : "Save Branch Geofence"}
-              </Button>
-              <Button type="button" variant="outline" onClick={handleUseMyGps} disabled={gpsLoading}>
-                <LocateFixed className={`h-4 w-4 mr-1.5 ${gpsLoading ? "animate-spin" : ""}`} />
-                {gpsLoading ? "Detecting GPS..." : "Use Current GPS"}
-              </Button>
+              {isConfiguredBranch && isBoundaryLocked ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setIsBoundaryLocked(false);
+                  }}
+                >
+                  <Pencil className="h-4 w-4 mr-1.5" />
+                  Unlock &amp; Edit Boundary
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    onClick={() => saveBranchMut.mutate()}
+                    disabled={saveBranchMut.isPending || !selectedErpBranch.trim()}
+                  >
+                    <Save className="h-4 w-4 mr-1.5" />
+                    {saveBranchMut.isPending
+                      ? "Saving..."
+                      : isConfiguredBranch
+                        ? "Update Branch Geofence"
+                        : "Save Branch Geofence"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleUseMyGps}
+                    disabled={gpsLoading}
+                  >
+                    <LocateFixed className={`h-4 w-4 mr-1.5 ${gpsLoading ? "animate-spin" : ""}`} />
+                    {gpsLoading ? "Detecting GPS..." : "Use Current GPS"}
+                  </Button>
+                  {isConfiguredBranch && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        const erpMatch = filteredErpBranches.find(
+                          (b) => b.name === selectedErpBranch,
+                        );
+                        loadBranchIntoForm(selectedErpBranch, erpMatch?.abbr, branchesRes?.branches);
+                        setIsBoundaryLocked(true);
+                      }}
+                    >
+                      <Lock className="h-4 w-4 mr-1.5" />
+                      Cancel Edit
+                    </Button>
+                  )}
+                </>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -403,11 +534,18 @@ export function GfenceAdminConsole() {
         </Card>
 
         <Card className="xl:col-span-7">
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Google Maps Location Selector</CardTitle>
+            {isConfiguredBranch && isBoundaryLocked && (
+              <Badge variant="success" className="text-[10px]">
+                <Lock className="h-3 w-3 mr-1" /> Boundary Locked
+              </Badge>
+            )}
           </CardHeader>
           <CardContent>
             <GoogleGeofenceMapPicker
+              readOnly={isConfiguredBranch && isBoundaryLocked}
+              lockedLabel="Boundary locked — click Unlock & Edit Boundary to add or adjust points"
               lat={parsedLat}
               lng={parsedLng}
               radiusMeters={parsedRadius}
@@ -451,27 +589,37 @@ export function GfenceAdminConsole() {
             <p className="text-xs text-text-tertiary">No branches configured yet.</p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {branchesRes!.branches.map((b) => (
-                <button
-                  type="button"
-                  key={b.id}
-                  onClick={() => {
-                    setSelectedErpBranch(b.name);
-                    loadBranchIntoForm(b.name, b.code || undefined, branchesRes?.branches);
-                  }}
-                  className="w-full text-left rounded-[8px] border border-border-light p-2.5 text-xs flex items-center justify-between hover:border-primary/40 transition-colors"
-                >
-                  <div>
-                    <p className="font-semibold text-text-primary">
-                      {b.name} {b.code ? `(${b.code})` : ""}
-                    </p>
-                    <p className="text-[11px] text-text-tertiary">
-                      {b.lat}, {b.lng} · {b.radius_meters ?? 100}m ({b.boundary_type})
-                    </p>
-                  </div>
-                  <Badge variant="success" className="text-[10px]">Active</Badge>
-                </button>
-              ))}
+              {branchesRes!.branches.map((b) => {
+                const isSelected = selectedErpBranch.toLowerCase() === b.name.toLowerCase();
+                return (
+                  <button
+                    type="button"
+                    key={b.id}
+                    onClick={() => {
+                      setSelectedErpBranch(b.name);
+                      loadBranchIntoForm(b.name, b.code || undefined, branchesRes?.branches);
+                      setIsBoundaryLocked(true);
+                    }}
+                    className={`w-full text-left rounded-[8px] border p-2.5 text-xs flex items-center justify-between transition-colors ${
+                      isSelected
+                        ? "border-primary bg-primary/5"
+                        : "border-border-light hover:border-primary/40"
+                    }`}
+                  >
+                    <div>
+                      <p className="font-semibold text-text-primary">
+                        {b.name} {b.code ? `(${b.code})` : ""}
+                      </p>
+                      <p className="text-[11px] text-text-tertiary">
+                        {b.lat}, {b.lng} · {b.radius_meters ?? 100}m ({b.boundary_type})
+                      </p>
+                    </div>
+                    <Badge variant="success" className="text-[10px]">
+                      {isSelected ? (isBoundaryLocked ? "Locked" : "Editing") : "Configured"}
+                    </Badge>
+                  </button>
+                );
+              })}
             </div>
           )}
         </CardContent>
