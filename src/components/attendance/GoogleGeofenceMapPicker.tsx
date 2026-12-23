@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Layers, Undo2, Trash2, MapPin, AlertTriangle } from "lucide-react";
+import { Search, Layers, Undo2, Trash2, MapPin, AlertTriangle, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { getGfenceMapsConfig } from "@/lib/api/gfence";
 
@@ -24,6 +24,7 @@ interface GoogleGeofenceMapPickerProps {
   onChangeCoordinates?: (lat: number, lng: number) => void;
   onChangeRadius?: (radiusMeters: number) => void;
   onChangePolygon?: (points: GeoPoint[]) => void;
+  onChangeBoundaryType?: (type: "CIRCLE" | "POLYGON") => void;
 }
 
 interface GoogleMapsLatLng {
@@ -34,6 +35,13 @@ interface GoogleMapsLatLng {
 interface GoogleMapsEventListener {
   remove: () => void;
 }
+
+type MarkerInstance = {
+  setPosition: (pos: GeoPoint) => void;
+  setMap: (map: unknown) => void;
+  addListener: (event: string, cb: () => void) => GoogleMapsEventListener;
+  getPosition: () => GoogleMapsLatLng | undefined;
+};
 
 interface GoogleMapsNamespace {
   maps: {
@@ -47,12 +55,7 @@ interface GoogleMapsNamespace {
         cb: (e: { latLng?: GoogleMapsLatLng }) => void,
       ) => GoogleMapsEventListener;
     };
-    Marker: new (opts: Record<string, unknown>) => {
-      setPosition: (pos: GeoPoint) => void;
-      setMap: (map: unknown) => void;
-      addListener: (event: string, cb: () => void) => GoogleMapsEventListener;
-      getPosition: () => GoogleMapsLatLng | undefined;
-    };
+    Marker: new (opts: Record<string, unknown>) => MarkerInstance;
     Circle: new (opts: Record<string, unknown>) => {
       setCenter: (pos: GeoPoint) => void;
       setRadius: (r: number) => void;
@@ -61,13 +64,13 @@ interface GoogleMapsNamespace {
       getRadius: () => number;
       addListener: (event: string, cb: () => void) => GoogleMapsEventListener;
     };
+    Polyline: new (opts: Record<string, unknown>) => {
+      setPath: (pts: GeoPoint[]) => void;
+      setMap: (map: unknown) => void;
+    };
     Polygon: new (opts: Record<string, unknown>) => {
       setPaths: (pts: GeoPoint[]) => void;
       setMap: (map: unknown) => void;
-      getPath: () => {
-        getArray: () => GoogleMapsLatLng[];
-        addListener: (event: string, cb: () => void) => GoogleMapsEventListener;
-      };
     };
     LatLngBounds: new () => {
       extend: (pos: GeoPoint) => void;
@@ -155,27 +158,37 @@ function loadGoogleMapsApi(apiKey: string): Promise<GoogleMapsNamespace> {
 
 const DEFAULT_CENTER: GeoPoint = { lat: 9.9675, lng: 76.2981 };
 
+function computeCentroid(points: GeoPoint[]): GeoPoint | null {
+  if (points.length === 0) return null;
+  const lat = points.reduce((sum, p) => sum + p.lat, 0) / points.length;
+  const lng = points.reduce((sum, p) => sum + p.lng, 0) / points.length;
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+}
+
 export function GoogleGeofenceMapPicker({
   lat,
   lng,
   radiusMeters = 150,
-  boundaryType = "CIRCLE",
+  boundaryType = "POLYGON",
   polygon = [],
   userLat,
   userLng,
   readOnly = false,
-  height = 360,
+  height = 380,
   onChangeCoordinates,
   onChangeRadius,
   onChangePolygon,
+  onChangeBoundaryType,
 }: GoogleGeofenceMapPickerProps) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const mapRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Map"]> | null>(null);
-  const markerRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Marker"]> | null>(null);
-  const userMarkerRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Marker"]> | null>(null);
+  const markerRef = useRef<MarkerInstance | null>(null);
+  const userMarkerRef = useRef<MarkerInstance | null>(null);
   const circleRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Circle"]> | null>(null);
+  const polylineRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Polyline"]> | null>(null);
   const polygonRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Polygon"]> | null>(null);
+  const polygonMarkersRef = useRef<MarkerInstance[]>([]);
 
   const [mapsReady, setMapsReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -266,8 +279,9 @@ export function GoogleGeofenceMapPicker({
         if (cb.boundaryType === "POLYGON" && cb.onChangePolygon) {
           const next = [...cb.polygon, { lat: clickLat, lng: clickLng }];
           cb.onChangePolygon(next);
-          if (cb.polygon.length === 0) {
-            cb.onChangeCoordinates?.(clickLat, clickLng);
+          const centroid = computeCentroid(next);
+          if (centroid) {
+            cb.onChangeCoordinates?.(centroid.lat, centroid.lng);
           }
         } else {
           cb.onChangeCoordinates?.(clickLat, clickLng);
@@ -286,7 +300,9 @@ export function GoogleGeofenceMapPicker({
           const pLng = Number(loc.lng().toFixed(6));
           map.setCenter({ lat: pLat, lng: pLng });
           map.setZoom(18);
-          latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
+          if (latestCallbacksRef.current.boundaryType !== "POLYGON") {
+            latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
+          }
           setSearchFeedback(null);
         });
       }
@@ -299,7 +315,7 @@ export function GoogleGeofenceMapPicker({
     mapRef.current.setMapTypeId(satellite ? "hybrid" : "roadmap");
   }, [satellite]);
 
-  // Sync shapes (branch pin, user GPS pin, circle, polygon)
+  // Sync shapes (branch pin, polygon corner markers, polyline preview, polygon, circle, user pin)
   useEffect(() => {
     if (!mapsReady || !mapRef.current || !window.google?.maps) return;
     const gm = window.google.maps;
@@ -308,7 +324,11 @@ export function GoogleGeofenceMapPicker({
       lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
     const centerPos: GeoPoint | null = hasCoords ? { lat: lat!, lng: lng! } : null;
 
-    // 1. Center / branch marker
+    // Clear previous polygon corner markers cleanly
+    polygonMarkersRef.current.forEach((m) => m.setMap(null));
+    polygonMarkersRef.current = [];
+
+    // 1. Center / branch marker (CIRCLE / NONE mode)
     if (centerPos && boundaryType !== "POLYGON") {
       if (!markerRef.current) {
         markerRef.current = new gm.Marker({
@@ -335,7 +355,7 @@ export function GoogleGeofenceMapPicker({
       markerRef.current.setMap(null);
     }
 
-    // 2. Circle overlay
+    // 2. Circle overlay (CIRCLE mode)
     if (centerPos && boundaryType === "CIRCLE") {
       const safeRadius = Math.max(10, Number(radiusMeters) || 150);
       if (!circleRef.current) {
@@ -344,6 +364,7 @@ export function GoogleGeofenceMapPicker({
           center: centerPos,
           radius: safeRadius,
           editable: !readOnly,
+          clickable: false,
           strokeColor: "#0D9488",
           strokeOpacity: 0.9,
           strokeWeight: 2,
@@ -377,53 +398,99 @@ export function GoogleGeofenceMapPicker({
       circleRef.current.setMap(null);
     }
 
-    // 3. Polygon overlay
+    // 3. Polygon corner markers + Polyline (for 2 points) + Polygon (for 3+ points)
     if (boundaryType === "POLYGON" && polygon.length > 0) {
-      if (!polygonRef.current) {
-        polygonRef.current = new gm.Polygon({
-          map,
-          paths: polygon,
-          editable: !readOnly,
-          draggable: false,
-          strokeColor: "#0D9488",
-          strokeOpacity: 0.95,
-          strokeWeight: 2,
-          fillColor: "#0D9488",
-          fillOpacity: 0.18,
+      if (!readOnly) {
+        polygonMarkersRef.current = polygon.map((pt, idx) => {
+          const cornerMarker = new gm.Marker({
+            map,
+            position: pt,
+            draggable: true,
+            label: {
+              text: String(idx + 1),
+              color: "#ffffff",
+              fontSize: "11px",
+              fontWeight: "700",
+            },
+            title: `Point ${idx + 1} (drag to adjust, right-click to remove)`,
+          });
+
+          cornerMarker.addListener("dragend", () => {
+            const pos = cornerMarker.getPosition();
+            if (!pos) return;
+            const current = latestCallbacksRef.current.polygon;
+            const updated = current.map((item, i) =>
+              i === idx
+                ? {
+                    lat: Number(pos.lat().toFixed(6)),
+                    lng: Number(pos.lng().toFixed(6)),
+                  }
+                : item,
+            );
+            latestCallbacksRef.current.onChangePolygon?.(updated);
+            const centroid = computeCentroid(updated);
+            if (centroid) {
+              latestCallbacksRef.current.onChangeCoordinates?.(centroid.lat, centroid.lng);
+            }
+          });
+
+          cornerMarker.addListener("rightclick", () => {
+            const updated = latestCallbacksRef.current.polygon.filter((_, i) => i !== idx);
+            latestCallbacksRef.current.onChangePolygon?.(updated);
+            const centroid = computeCentroid(updated);
+            if (centroid) {
+              latestCallbacksRef.current.onChangeCoordinates?.(centroid.lat, centroid.lng);
+            }
+          });
+
+          return cornerMarker;
         });
-      } else {
-        polygonRef.current.setMap(map);
-        polygonRef.current.setPaths(polygon);
       }
 
-      if (!readOnly && polygonRef.current) {
-        const path = polygonRef.current.getPath();
-        const syncPolygonVertices = () => {
-          const updated = path.getArray().map((pt) => ({
-            lat: Number(pt.lat().toFixed(6)),
-            lng: Number(pt.lng().toFixed(6)),
-          }));
-          latestCallbacksRef.current.onChangePolygon?.(updated);
-          if (updated.length > 0) {
-            const avgLat =
-              updated.reduce((acc, p) => acc + p.lat, 0) / updated.length;
-            const avgLng =
-              updated.reduce((acc, p) => acc + p.lng, 0) / updated.length;
-            latestCallbacksRef.current.onChangeCoordinates?.(
-              Number(avgLat.toFixed(6)),
-              Number(avgLng.toFixed(6)),
-            );
-          }
-        };
-        const l1 = path.addListener("set_at", syncPolygonVertices);
-        const l2 = path.addListener("insert_at", syncPolygonVertices);
-        return () => {
-          l1.remove();
-          l2.remove();
-        };
+      // Draw Polyline while fewer than 3 points have been placed
+      if (polygon.length === 2) {
+        if (!polylineRef.current) {
+          polylineRef.current = new gm.Polyline({
+            map,
+            path: polygon,
+            clickable: false,
+            strokeColor: "#0D9488",
+            strokeOpacity: 0.9,
+            strokeWeight: 2,
+          });
+        } else {
+          polylineRef.current.setMap(map);
+          polylineRef.current.setPath(polygon);
+        }
+      } else if (polylineRef.current) {
+        polylineRef.current.setMap(null);
       }
-    } else if (polygonRef.current) {
-      polygonRef.current.setMap(null);
+
+      // Draw Polygon when 3+ points exist
+      if (polygon.length >= 3) {
+        if (!polygonRef.current) {
+          polygonRef.current = new gm.Polygon({
+            map,
+            paths: polygon,
+            clickable: false,
+            editable: false,
+            draggable: false,
+            strokeColor: "#0D9488",
+            strokeOpacity: 0.95,
+            strokeWeight: 2,
+            fillColor: "#0D9488",
+            fillOpacity: 0.18,
+          });
+        } else {
+          polygonRef.current.setMap(map);
+          polygonRef.current.setPaths(polygon);
+        }
+      } else if (polygonRef.current) {
+        polygonRef.current.setMap(null);
+      }
+    } else {
+      if (polylineRef.current) polylineRef.current.setMap(null);
+      if (polygonRef.current) polygonRef.current.setMap(null);
     }
 
     // 4. Optional Staff live GPS marker (used on punch screen)
@@ -446,7 +513,7 @@ export function GoogleGeofenceMapPicker({
       userMarkerRef.current.setMap(null);
     }
 
-    // Auto-center / fit bounds nicely in readOnly preview mode or when branch pin moves significantly
+    // Fit bounds cleanly in readOnly preview mode or when loading a branch
     if (readOnly && (centerPos || polygon.length > 0 || hasUserPos)) {
       const bounds = new gm.LatLngBounds();
       let count = 0;
@@ -487,7 +554,9 @@ export function GoogleGeofenceMapPicker({
       const gLng = Number(loc.lng().toFixed(6));
       mapRef.current?.setCenter({ lat: gLat, lng: gLng });
       mapRef.current?.setZoom(18);
-      onChangeCoordinates?.(gLat, gLng);
+      if (boundaryType !== "POLYGON") {
+        onChangeCoordinates?.(gLat, gLng);
+      }
     });
   };
 
@@ -525,7 +594,7 @@ export function GoogleGeofenceMapPicker({
     <div className="space-y-2.5">
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={handleManualSearch} className="flex-1 min-w-[220px] flex gap-1.5">
+          <form onSubmit={handleManualSearch} className="flex-1 min-w-[200px] flex gap-1.5">
             <div className="relative flex-1">
               <Search className="h-3.5 w-3.5 text-text-tertiary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -542,13 +611,45 @@ export function GoogleGeofenceMapPicker({
             </Button>
           </form>
 
+          {onChangeBoundaryType && (
+            <div className="inline-flex rounded-[8px] border border-border-input bg-surface p-0.5">
+              <button
+                type="button"
+                onClick={() => onChangeBoundaryType("POLYGON")}
+                className={`px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors ${
+                  boundaryType === "POLYGON"
+                    ? "bg-primary text-white"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Choose Points ({polygon.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeBoundaryType("CIRCLE")}
+                className={`px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors ${
+                  boundaryType === "CIRCLE"
+                    ? "bg-primary text-white"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Circle Radius
+              </button>
+            </div>
+          )}
+
           {boundaryType === "POLYGON" && (
             <>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => onChangePolygon?.(polygon.slice(0, -1))}
+                onClick={() => {
+                  const next = polygon.slice(0, -1);
+                  onChangePolygon?.(next);
+                  const c = computeCentroid(next);
+                  if (c) onChangeCoordinates?.(c.lat, c.lng);
+                }}
                 disabled={polygon.length === 0}
               >
                 <Undo2 className="h-3.5 w-3.5 mr-1" /> Undo Point
@@ -560,7 +661,7 @@ export function GoogleGeofenceMapPicker({
                 onClick={() => onChangePolygon?.([])}
                 disabled={polygon.length === 0}
               >
-                <Trash2 className="h-3.5 w-3.5 mr-1" /> Clear
+                <Trash2 className="h-3.5 w-3.5 mr-1" /> Clear Points
               </Button>
             </>
           )}
@@ -590,11 +691,38 @@ export function GoogleGeofenceMapPicker({
           <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 rounded-[8px] bg-surface/90 backdrop-blur px-2.5 py-1.5 border border-border-light shadow-sm text-[11px] text-text-secondary flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 text-primary flex-shrink-0" />
             {boundaryType === "POLYGON"
-              ? `Click map to drop boundary corners (${polygon.length} point${polygon.length === 1 ? "" : "s"}, min 3)`
-              : "Click map or drag pin / circle edges to set branch location & radius"}
+              ? `Click map to add corner points (${polygon.length} selected · min 3 · drag pin to adjust)`
+              : "Click map or drag pin / circle edges to set center & radius"}
           </div>
         )}
       </div>
+
+      {!readOnly && boundaryType === "POLYGON" && polygon.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {polygon.map((pt, idx) => (
+            <span
+              key={`${idx}-${pt.lat}-${pt.lng}`}
+              className="inline-flex items-center gap-1.5 rounded-[6px] border border-border-light bg-app-bg px-2 py-1 text-[11px] text-text-secondary font-mono"
+            >
+              <span className="font-sans font-semibold text-primary">P{idx + 1}:</span>
+              {pt.lat.toFixed(5)}, {pt.lng.toFixed(5)}
+              <button
+                type="button"
+                aria-label={`Remove point ${idx + 1}`}
+                onClick={() => {
+                  const next = polygon.filter((_, i) => i !== idx);
+                  onChangePolygon?.(next);
+                  const c = computeCentroid(next);
+                  if (c) onChangeCoordinates?.(c.lat, c.lng);
+                }}
+                className="text-text-tertiary hover:text-error"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

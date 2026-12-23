@@ -53,7 +53,7 @@ export function GfenceAdminConsole() {
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [selectedErpBranch, setSelectedErpBranch] = useState("");
   const [branchCode, setBranchCode] = useState("");
-  const [boundaryType, setBoundaryType] = useState<"CIRCLE" | "POLYGON">("CIRCLE");
+  const [boundaryType, setBoundaryType] = useState<"CIRCLE" | "POLYGON">("POLYGON");
   const [lat, setLat] = useState("9.9675");
   const [lng, setLng] = useState("76.2981");
   const [radiusMeters, setRadiusMeters] = useState("150");
@@ -103,7 +103,7 @@ export function GfenceAdminConsole() {
       setIsConfiguredBranch(false);
       if (abbr) setBranchCode(abbr);
       setPolygonPoints([]);
-      setBoundaryType("CIRCLE");
+      setBoundaryType("POLYGON");
     }
   };
 
@@ -301,17 +301,6 @@ export function GfenceAdminConsole() {
                 <div className="mt-1 grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setBoundaryType("CIRCLE")}
-                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
-                      boundaryType === "CIRCLE"
-                        ? "bg-primary text-white border-primary"
-                        : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
-                    }`}
-                  >
-                    Circle Radius
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setBoundaryType("POLYGON")}
                     className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
                       boundaryType === "POLYGON"
@@ -320,6 +309,17 @@ export function GfenceAdminConsole() {
                     }`}
                   >
                     Polygon ({polygonPoints.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoundaryType("CIRCLE")}
+                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
+                      boundaryType === "CIRCLE"
+                        ? "bg-primary text-white border-primary"
+                        : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
+                    }`}
+                  >
+                    Circle Radius
                   </button>
                 </div>
               </div>
@@ -398,7 +398,8 @@ export function GfenceAdminConsole() {
               radiusMeters={parsedRadius}
               boundaryType={boundaryType}
               polygon={polygonPoints}
-              height={360}
+              height={380}
+              onChangeBoundaryType={(nextType) => setBoundaryType(nextType)}
               onChangeCoordinates={(newLat, newLng) => {
                 setLat(String(newLat));
                 setLng(String(newLng));
