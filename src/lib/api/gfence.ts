@@ -143,6 +143,69 @@ export async function getGfencePunchStatus() {
   };
 }
 
+export interface GfenceStaffRecord {
+  id: string;
+  email: string;
+  fullName: string;
+  role: "STAFF" | "MANAGER" | "ADMIN";
+  isActive: boolean;
+  branchId: string | null;
+  branch: { id: string; name: string | null; code: string | null } | null;
+  verification: {
+    enrolled: boolean;
+    enrolledMethod: string | null;
+    hasPin: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getGfenceStaff(params?: { branchId?: string; search?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.branchId) qs.set("branchId", params.branchId);
+  if (params?.search) qs.set("search", params.search);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`/api/gfence/staff${suffix}`, { cache: "no-store" });
+  return parseApiJson<{
+    tenant: { id: string; slug: string; name: string };
+    staff: GfenceStaffRecord[];
+  }>(res);
+}
+
+export async function saveGfenceStaffMember(payload: {
+  email: string;
+  fullName: string;
+  branchId?: string | null;
+  branchCode?: string;
+  branchName?: string;
+  role?: "STAFF" | "MANAGER" | "ADMIN";
+  isActive?: boolean;
+  password?: string;
+  pin?: string;
+}) {
+  const res = await fetch("/api/gfence/staff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<{ staff: GfenceStaffRecord; created: boolean }>(res);
+}
+
+export async function updateGfenceStaffAssignment(payload: {
+  userId: string;
+  fullName?: string;
+  branchId?: string | null;
+  role?: "STAFF" | "MANAGER" | "ADMIN";
+  isActive?: boolean;
+}) {
+  const res = await fetch("/api/gfence/staff", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<{ staff: GfenceStaffRecord }>(res);
+}
+
 export async function submitGfencePunch(payload: {
   action: "punch-in" | "punch-out" | "break-start" | "break-end";
   lat: number;

@@ -317,3 +317,62 @@ export async function gfenceGetMapsConfig() {
     apiKey: fallbackKey,
   };
 }
+
+export async function gfenceListStaff(params?: { branchId?: string; search?: string }) {
+  const { workspaceSlug } = await getGfenceConfig();
+  const qs = new URLSearchParams();
+  if (params?.branchId) qs.set("branchId", params.branchId);
+  if (params?.search) qs.set("search", params.search);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  return gfenceFetch<{
+    tenant: { id: string; slug: string; name: string };
+    staff: Array<Record<string, unknown>>;
+  }>(`/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/staff${suffix}`, {
+    asAdmin: true,
+  });
+}
+
+export async function gfenceUpsertStaffMember(payload: {
+  email: string;
+  fullName: string;
+  branchId?: string | null;
+  branchCode?: string;
+  branchName?: string;
+  role?: "STAFF" | "MANAGER" | "ADMIN";
+  isActive?: boolean;
+  password?: string;
+  pin?: string;
+}) {
+  const { workspaceSlug } = await getGfenceConfig();
+  return gfenceFetch<{ staff: Record<string, unknown>; created: boolean }>(
+    `/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/staff`,
+    {
+      method: "POST",
+      body: payload,
+      asAdmin: true,
+    },
+  );
+}
+
+export async function gfenceUpdateStaffMember(
+  userId: string,
+  payload: {
+    fullName?: string;
+    branchId?: string | null;
+    branchCode?: string;
+    branchName?: string;
+    role?: "STAFF" | "MANAGER" | "ADMIN";
+    isActive?: boolean;
+  },
+) {
+  const { workspaceSlug } = await getGfenceConfig();
+  return gfenceFetch<{ staff: Record<string, unknown> }>(
+    `/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/staff/${encodeURIComponent(userId)}`,
+    {
+      method: "PATCH",
+      body: payload,
+      asAdmin: true,
+    },
+  );
+}

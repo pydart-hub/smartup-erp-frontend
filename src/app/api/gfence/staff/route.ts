@@ -1,0 +1,114 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  GfenceClientError,
+  getErpSession,
+  gfenceListStaff,
+  gfenceUpdateStaffMember,
+  gfenceUpsertStaffMember,
+  isGfenceAdminRole,
+} from "@/lib/server/gfenceClient";
+
+export async function GET(request: NextRequest) {
+  const session = getErpSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isGfenceAdminRole(session.roles)) {
+    return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
+  }
+
+  const sp = request.nextUrl.searchParams;
+  try {
+    const data = await gfenceListStaff({
+      branchId: sp.get("branchId") || undefined,
+      search: sp.get("search") || undefined,
+    });
+    return NextResponse.json({ data });
+  } catch (err) {
+    if (err instanceof GfenceClientError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
+    return NextResponse.json({ error: "Failed to load G-Fence staff" }, { status: 502 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const session = getErpSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isGfenceAdminRole(session.roles)) {
+    return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    email?: string;
+    fullName?: string;
+    branchId?: string | null;
+    branchCode?: string;
+    branchName?: string;
+    role?: "STAFF" | "MANAGER" | "ADMIN";
+    isActive?: boolean;
+    password?: string;
+    pin?: string;
+  } | null;
+
+  if (!body?.email || !body?.fullName) {
+    return NextResponse.json({ error: "email and fullName are required" }, { status: 400 });
+  }
+
+  try {
+    const data = await gfenceUpsertStaffMember({
+      email: body.email,
+      fullName: body.fullName,
+      branchId: body.branchId,
+      branchCode: body.branchCode,
+      branchName: body.branchName,
+      role: body.role,
+      isActive: body.isActive,
+      password: body.password || undefined,
+      pin: body.pin || undefined,
+    });
+    return NextResponse.json({ data }, { status: data.created ? 201 : 200 });
+  } catch (err) {
+    if (err instanceof GfenceClientError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
+    return NextResponse.json({ error: "Failed to save G-Fence staff" }, { status: 502 });
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  const session = getErpSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isGfenceAdminRole(session.roles)) {
+    return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    userId?: string;
+    fullName?: string;
+    branchId?: string | null;
+    branchCode?: string;
+    branchName?: string;
+    role?: "STAFF" | "MANAGER" | "ADMIN";
+    isActive?: boolean;
+  } | null;
+
+  if (!body?.userId) {
+    return NextResponse.json({ error: "userId is required" }, { status: 400 });
+  }
+
+  const { userId, ...rest } = body;
+  try {
+    const data = await gfenceUpdateStaffMember(userId, rest);
+    return NextResponse.json({ data });
+  } catch (err) {
+    if (err instanceof GfenceClientError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
+    return NextResponse.json({ error: "Failed to update G-Fence staff assignment" }, { status: 502 });
+  }
+}

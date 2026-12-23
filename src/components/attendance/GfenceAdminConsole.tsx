@@ -21,6 +21,7 @@ import {
   GoogleGeofenceMapPicker,
   type GeoPoint,
 } from "@/components/attendance/GoogleGeofenceMapPicker";
+import { GfenceStaffManager } from "@/components/attendance/GfenceStaffManager";
 import { getBrowserLocation } from "@/lib/utils/geolocation";
 import { getAllBranches } from "@/lib/api/director";
 import { getEmployees } from "@/lib/api/employees";
@@ -202,6 +203,7 @@ export function GfenceAdminConsole() {
         kind: "ok",
         text: `Synced ${res.created + res.updated} staff in ${selectedErpBranch} (${res.created} new, ${res.updated} updated).`,
       });
+      queryClient.invalidateQueries({ queryKey: ["gfence-staff-directory"] });
     },
     onError: (err) => setFeedback({ kind: "err", text: (err as Error).message }),
   });
@@ -480,6 +482,14 @@ export function GfenceAdminConsole() {
           )}
         </CardContent>
       </Card>
+
+      {/* Staff Adding & Branch Assignment */}
+      <GfenceStaffManager
+        branches={branchesRes?.branches ?? []}
+        selectedErpBranch={selectedErpBranch}
+        erpEmployees={empRes?.data ?? []}
+        onFeedback={(msg) => setFeedback(msg)}
+      />
 
       {/* Organization-Wide Attendance Table */}
       <Card>
