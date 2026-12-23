@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { GoogleGeofenceMapPicker, type GeoPoint } from "@/components/attendance/GoogleGeofenceMapPicker";
+import { getBrowserLocation } from "@/lib/utils/geolocation";
 import { useAuth } from "@/lib/hooks/useAuth";
 import {
   getGfenceAttendance,
@@ -88,29 +89,22 @@ export function StaffPunchView() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  const captureGps = useCallback(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsError("GPS geolocation is not supported on this browser.");
-      return;
-    }
+  const captureGps = useCallback(async () => {
     setGpsLoading(true);
     setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGps({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracyMeters: Math.round(pos.coords.accuracy),
-          capturedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        });
-        setGpsLoading(false);
-      },
-      (err) => {
-        setGpsError(err.message || "Location access is required to punch in.");
-        setGpsLoading(false);
-      },
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 },
-    );
+    try {
+      const fix = await getBrowserLocation();
+      setGps({
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracyMeters: fix.accuracyMeters,
+        capturedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      });
+    } catch (err) {
+      setGpsError((err as Error).message);
+    } finally {
+      setGpsLoading(false);
+    }
   }, []);
 
   useEffect(() => {

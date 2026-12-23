@@ -1,0 +1,73 @@
+export interface BrowserLocationResult {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  source: "high-accuracy" | "network-fallback";
+}
+
+function requestPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+function formatGeolocationError(err: unknown): string {
+  const geoErr = err as { code?: number; message?: string } | undefined;
+  if (geoErr?.code === 1) {
+    return "Location permission denied. Click the lock/site icon next to the browser address bar to allow Location, then retry.";
+  }
+  if (geoErr?.code === 2 || geoErr?.code === 3) {
+    return "Device GPS/Location timed out or is unavailable. Check Windows Settings → Privacy & security → Location (or mobile GPS), or search & pick on the map.";
+  }
+  return geoErr?.message || "Unable to retrieve current GPS location.";
+}
+
+/**
+ * Two-stage browser geolocation helper:
+ * 1. Tries high-accuracy GPS first (short 6s timeout).
+ * 2. Falls back to network/Wi-Fi positioning on desktop/laptop browsers when GPS hardware is absent or times out.
+ */
+export async function getBrowserLocation(): Promise<BrowserLocationResult> {
+  if (typeof window === "undefined" || typeof navigator === "undefined" || !navigator.geolocation) {
+    throw new Error("Geolocation is not supported in this browser.");
+  }
+
+  if (!window.isSecureContext) {
+    throw new Error("Browser location requires HTTPS (secure context).");
+  }
+
+  try {
+    const pos = await requestPosition({
+      enableHighAccuracy: true,
+      timeout: 6000,
+      maximumAge: 15_000,
+    });
+    return {
+      lat: Number(pos.coords.latitude.toFixed(6)),
+      lng: Number(pos.coords.longitude.toFixed(6)),
+      accuracyMeters: Math.round(pos.coords.accuracy),
+      source: "high-accuracy",
+    };
+  } catch (err) {
+    const code = (err as { code?: number } | undefined)?.code;
+    // Permission denied cannot succeed on fallback
+    if (code === 1) {
+      throw new Error(formatGeolocationError(err));
+    }
+    try {
+      const pos = await requestPosition({
+        enableHighAccuracy: false,
+        timeout: 10_000,
+        maximumAge: 60_000,
+      });
+      return {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+        accuracyMeters: Math.round(pos.coords.accuracy),
+        source: "network-fallback",
+      };
+    } catch (fallbackErr) {
+      throw new Error(formatGeolocationError(fallbackErr));
+    }
+  }
+}

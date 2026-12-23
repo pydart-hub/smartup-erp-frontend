@@ -19,6 +19,7 @@ interface GoogleGeofenceMapPickerProps {
   polygon?: GeoPoint[];
   userLat?: number | null;
   userLng?: number | null;
+  focusRequest?: { lat: number; lng: number; zoom?: number; key: number } | null;
   readOnly?: boolean;
   height?: number;
   onChangeCoordinates?: (lat: number, lng: number) => void;
@@ -173,6 +174,7 @@ export function GoogleGeofenceMapPicker({
   polygon = [],
   userLat,
   userLng,
+  focusRequest,
   readOnly = false,
   height = 380,
   onChangeCoordinates,
@@ -300,9 +302,7 @@ export function GoogleGeofenceMapPicker({
           const pLng = Number(loc.lng().toFixed(6));
           map.setCenter({ lat: pLat, lng: pLng });
           map.setZoom(18);
-          if (latestCallbacksRef.current.boundaryType !== "POLYGON") {
-            latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
-          }
+          latestCallbacksRef.current.onChangeCoordinates?.(pLat, pLng);
           setSearchFeedback(null);
         });
       }
@@ -539,6 +539,16 @@ export function GoogleGeofenceMapPicker({
     }
   }, [mapsReady, lat, lng, radiusMeters, boundaryType, polygon, userLat, userLng, readOnly]);
 
+  // Explicit pan/zoom trigger (e.g. "Use Current GPS" or switching branches in Polygon or Circle mode)
+  const lastFocusKeyRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!mapsReady || !mapRef.current || !focusRequest) return;
+    if (lastFocusKeyRef.current === focusRequest.key) return;
+    lastFocusKeyRef.current = focusRequest.key;
+    mapRef.current.setCenter({ lat: focusRequest.lat, lng: focusRequest.lng });
+    mapRef.current.setZoom(focusRequest.zoom ?? 18);
+  }, [mapsReady, focusRequest]);
+
   const handleManualSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim() || !window.google?.maps?.Geocoder || !mapRef.current) return;
@@ -554,9 +564,7 @@ export function GoogleGeofenceMapPicker({
       const gLng = Number(loc.lng().toFixed(6));
       mapRef.current?.setCenter({ lat: gLat, lng: gLng });
       mapRef.current?.setZoom(18);
-      if (boundaryType !== "POLYGON") {
-        onChangeCoordinates?.(gLat, gLng);
-      }
+      onChangeCoordinates?.(gLat, gLng);
     });
   };
 

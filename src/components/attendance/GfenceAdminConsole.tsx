@@ -21,6 +21,7 @@ import {
   GoogleGeofenceMapPicker,
   type GeoPoint,
 } from "@/components/attendance/GoogleGeofenceMapPicker";
+import { getBrowserLocation } from "@/lib/utils/geolocation";
 import { getAllBranches } from "@/lib/api/director";
 import { getEmployees } from "@/lib/api/employees";
 import {
@@ -59,6 +60,10 @@ export function GfenceAdminConsole() {
   const [radiusMeters, setRadiusMeters] = useState("150");
   const [polygonPoints, setPolygonPoints] = useState<GeoPoint[]>([]);
   const [isConfiguredBranch, setIsConfiguredBranch] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsFix, setGpsFix] = useState<{ lat: number; lng: number; accuracyMeters: number; source: string } | null>(null);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ lat: number; lng: number; zoom?: number; key: number } | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data: health } = useQuery({
@@ -99,6 +104,9 @@ export function GfenceAdminConsole() {
       const pts = parsePolygonJson(match.polygon_json);
       setPolygonPoints(pts);
       setBoundaryType(match.boundary_type === "POLYGON" && pts.length >= 3 ? "POLYGON" : "CIRCLE");
+      if (match.lat != null && match.lng != null) {
+        setFocusRequest({ lat: match.lat, lng: match.lng, zoom: 17, key: Date.now() });
+      }
     } else {
       setIsConfiguredBranch(false);
       if (abbr) setBranchCode(abbr);
@@ -198,20 +206,26 @@ export function GfenceAdminConsole() {
     onError: (err) => setFeedback({ kind: "err", text: (err as Error).message }),
   });
 
-  const handleUseMyGps = () => {
-    if (!navigator.geolocation) {
-      setFeedback({ kind: "err", text: "Browser geolocation is unavailable." });
-      return;
+  const handleUseMyGps = async () => {
+    setGpsLoading(true);
+    setGpsStatusMsg(null);
+    setFeedback(null);
+    try {
+      const fix = await getBrowserLocation();
+      setLat(String(fix.lat));
+      setLng(String(fix.lng));
+      setGpsFix(fix);
+      setFocusRequest({ lat: fix.lat, lng: fix.lng, zoom: 18, key: Date.now() });
+      const msg = `Location locked (${fix.lat}, ${fix.lng}, ±${fix.accuracyMeters}m${fix.source === "network-fallback" ? " via Wi-Fi/network" : ""}).`;
+      setGpsStatusMsg({ kind: "ok", text: msg });
+      setFeedback({ kind: "ok", text: msg });
+    } catch (err) {
+      const msg = (err as Error).message;
+      setGpsStatusMsg({ kind: "err", text: msg });
+      setFeedback({ kind: "err", text: msg });
+    } finally {
+      setGpsLoading(false);
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLat(pos.coords.latitude.toFixed(6));
-        setLng(pos.coords.longitude.toFixed(6));
-        setFeedback({ kind: "ok", text: "Centered map and coordinates on your current GPS location." });
-      },
-      (err) => setFeedback({ kind: "err", text: err.message || "Unable to get GPS location." }),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    );
   };
 
   const parsedLat = Number.isFinite(Number(lat)) ? Number(lat) : null;
@@ -368,9 +382,9 @@ export function GfenceAdminConsole() {
                 <Save className="h-4 w-4 mr-1.5" />
                 {saveBranchMut.isPending ? "Saving..." : "Save Branch Geofence"}
               </Button>
-              <Button type="button" variant="outline" onClick={handleUseMyGps}>
-                <LocateFixed className="h-4 w-4 mr-1.5" />
-                Use Current GPS
+              <Button type="button" variant="outline" onClick={handleUseMyGps} disabled={gpsLoading}>
+                <LocateFixed className={`h-4 w-4 mr-1.5 ${gpsLoading ? "animate-spin" : ""}`} />
+                {gpsLoading ? "Detecting GPS..." : "Use Current GPS"}
               </Button>
               <Button
                 type="button"
@@ -384,6 +398,11 @@ export function GfenceAdminConsole() {
                   : `Sync Branch Staff (${syncableStaff.length})`}
               </Button>
             </div>
+            {gpsStatusMsg && (
+              <p className={`text-xs ${gpsStatusMsg.kind === "ok" ? "text-success" : "text-error"}`}>
+                {gpsStatusMsg.text}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -398,6 +417,9 @@ export function GfenceAdminConsole() {
               radiusMeters={parsedRadius}
               boundaryType={boundaryType}
               polygon={polygonPoints}
+              userLat={gpsFix?.lat ?? null}
+              userLng={gpsFix?.lng ?? null}
+              focusRequest={focusRequest}
               height={380}
               onChangeBoundaryType={(nextType) => setBoundaryType(nextType)}
               onChangeCoordinates={(newLat, newLng) => {
