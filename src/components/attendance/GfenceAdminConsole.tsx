@@ -17,6 +17,10 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import {
+  GoogleGeofenceMapPicker,
+  type GeoPoint,
+} from "@/components/attendance/GoogleGeofenceMapPicker";
 import { getAllBranches } from "@/lib/api/director";
 import { getEmployees } from "@/lib/api/employees";
 import {
@@ -25,16 +29,36 @@ import {
   getGfenceHealth,
   saveGfenceBranch,
   syncGfenceStaff,
+  type GfenceBranchRecord,
 } from "@/lib/api/gfence";
+
+function parsePolygonJson(raw?: string | null): GeoPoint[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (p): p is GeoPoint =>
+        Boolean(p) &&
+        typeof (p as GeoPoint).lat === "number" &&
+        typeof (p as GeoPoint).lng === "number",
+    );
+  } catch {
+    return [];
+  }
+}
 
 export function GfenceAdminConsole() {
   const queryClient = useQueryClient();
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [selectedErpBranch, setSelectedErpBranch] = useState("");
   const [branchCode, setBranchCode] = useState("");
+  const [boundaryType, setBoundaryType] = useState<"CIRCLE" | "POLYGON">("CIRCLE");
   const [lat, setLat] = useState("9.9675");
   const [lng, setLng] = useState("76.2981");
   const [radiusMeters, setRadiusMeters] = useState("150");
+  const [polygonPoints, setPolygonPoints] = useState<GeoPoint[]>([]);
+  const [isConfiguredBranch, setIsConfiguredBranch] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data: health } = useQuery({
@@ -54,18 +78,51 @@ export function GfenceAdminConsole() {
     [erpBranches],
   );
 
-  useEffect(() => {
-    if (!selectedErpBranch && filteredErpBranches.length > 0) {
-      setSelectedErpBranch(filteredErpBranches[0].name);
-      setBranchCode(filteredErpBranches[0].abbr || "");
-    }
-  }, [filteredErpBranches, selectedErpBranch]);
-
   const { data: branchesRes, isLoading: branchesLoading, error: branchesError } = useQuery({
     queryKey: ["gfence-branches"],
     queryFn: getGfenceBranches,
     retry: false,
   });
+
+  const loadBranchIntoForm = (branchName: string, abbr?: string, list?: GfenceBranchRecord[]) => {
+    const match = (list ?? []).find(
+      (b) =>
+        b.name.toLowerCase() === branchName.toLowerCase() ||
+        (abbr && b.code && b.code.toLowerCase() === abbr.toLowerCase()),
+    );
+    if (match) {
+      setIsConfiguredBranch(true);
+      setBranchCode(match.code || abbr || "");
+      setLat(match.lat != null ? String(match.lat) : "9.9675");
+      setLng(match.lng != null ? String(match.lng) : "76.2981");
+      setRadiusMeters(match.radius_meters != null ? String(match.radius_meters) : "150");
+      const pts = parsePolygonJson(match.polygon_json);
+      setPolygonPoints(pts);
+      setBoundaryType(match.boundary_type === "POLYGON" && pts.length >= 3 ? "POLYGON" : "CIRCLE");
+    } else {
+      setIsConfiguredBranch(false);
+      if (abbr) setBranchCode(abbr);
+      setPolygonPoints([]);
+      setBoundaryType("CIRCLE");
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedErpBranch && filteredErpBranches.length > 0) {
+      const first = filteredErpBranches[0];
+      setSelectedErpBranch(first.name);
+      loadBranchIntoForm(first.name, first.abbr, branchesRes?.branches);
+    }
+  }, [filteredErpBranches, selectedErpBranch, branchesRes?.branches]);
+
+  useEffect(() => {
+    if (selectedErpBranch && branchesRes?.branches) {
+      const erpMatch = filteredErpBranches.find((b) => b.name === selectedErpBranch);
+      loadBranchIntoForm(selectedErpBranch, erpMatch?.abbr, branchesRes.branches);
+    }
+    // Only sync when selected branch or remote list updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedErpBranch, branchesRes?.branches]);
 
   const { data: attRes, isLoading: attLoading } = useQuery({
     queryKey: ["gfence-attendance-admin", selectedDate],
@@ -100,19 +157,30 @@ export function GfenceAdminConsole() {
   );
 
   const saveBranchMut = useMutation({
-    mutationFn: () =>
-      saveGfenceBranch({
+    mutationFn: () => {
+      if (boundaryType === "POLYGON" && polygonPoints.length < 3) {
+        throw new Error("Drop at least 3 corner points on the map for Polygon geofencing.");
+      }
+      const parsedLat = Number(lat);
+      const parsedLng = Number(lng);
+      if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+        throw new Error("Select a valid location on Google Maps or enter coordinates.");
+      }
+      return saveGfenceBranch({
         name: selectedErpBranch.trim(),
         code: branchCode.trim() || undefined,
-        lat: Number(lat),
-        lng: Number(lng),
-        boundaryType: "CIRCLE",
+        lat: parsedLat,
+        lng: parsedLng,
+        boundaryType,
         radiusMeters: Number(radiusMeters) || 150,
-      }),
+        polygon: boundaryType === "POLYGON" ? polygonPoints : undefined,
+      });
+    },
     onSuccess: (res) => {
+      setIsConfiguredBranch(true);
       setFeedback({
         kind: "ok",
-        text: `${res.created ? "Created" : "Updated"} geofence for "${String(res.branch.name)}".`,
+        text: `${res.created ? "Created" : "Updated"} ${boundaryType} geofence for "${String(res.branch.name)}".`,
       });
       queryClient.invalidateQueries({ queryKey: ["gfence-branches"] });
     },
@@ -139,12 +207,16 @@ export function GfenceAdminConsole() {
       (pos) => {
         setLat(pos.coords.latitude.toFixed(6));
         setLng(pos.coords.longitude.toFixed(6));
-        setFeedback({ kind: "ok", text: "Filled latitude/longitude from current GPS fix." });
+        setFeedback({ kind: "ok", text: "Centered map and coordinates on your current GPS location." });
       },
       (err) => setFeedback({ kind: "err", text: err.message || "Unable to get GPS location." }),
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   };
+
+  const parsedLat = Number.isFinite(Number(lat)) ? Number(lat) : null;
+  const parsedLng = Number.isFinite(Number(lng)) ? Number(lng) : null;
+  const parsedRadius = Math.max(10, Number(radiusMeters) || 150);
 
   return (
     <div className="space-y-6">
@@ -157,7 +229,7 @@ export function GfenceAdminConsole() {
             Geofence Setup &amp; Staff Sync (HR / Director)
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Configure branch geofence coordinates, sync staff to G-Fence, and monitor check-ins across branches.
+            Pick branch locations on Google Maps, adjust radius or polygon perimeter, and sync branch staff.
           </p>
         </div>
 
@@ -185,11 +257,14 @@ export function GfenceAdminConsole() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Configure Branch Geofence & Staff Sync */}
-        <Card>
-          <CardHeader>
+      {/* Main Split: Form Controls + Live Google Maps Picker */}
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card className="xl:col-span-5">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Branch Geofence Coordinates &amp; Staff Sync</CardTitle>
+            <Badge variant={isConfiguredBranch ? "success" : "default"} className="text-[10px]">
+              {isConfiguredBranch ? "Configured" : "Not Configured Yet"}
+            </Badge>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -198,12 +273,7 @@ export function GfenceAdminConsole() {
                 {filteredErpBranches.length > 0 ? (
                   <select
                     value={selectedErpBranch}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedErpBranch(val);
-                      const match = filteredErpBranches.find((b) => b.name === val);
-                      if (match?.abbr) setBranchCode(match.abbr);
-                    }}
+                    onChange={(e) => setSelectedErpBranch(e.target.value)}
                     className="mt-1 w-full h-10 rounded-[10px] border border-border-input bg-surface px-3 text-sm text-text-primary"
                   >
                     {filteredErpBranches.map((b) => (
@@ -220,14 +290,40 @@ export function GfenceAdminConsole() {
                   />
                 )}
               </div>
+
               <div>
                 <label className="text-xs font-medium text-text-secondary">Branch Code</label>
                 <Input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="KADV" />
               </div>
+
               <div>
-                <label className="text-xs font-medium text-text-secondary">Radius (meters)</label>
-                <Input value={radiusMeters} onChange={(e) => setRadiusMeters(e.target.value)} />
+                <label className="text-xs font-medium text-text-secondary">Boundary Type</label>
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setBoundaryType("CIRCLE")}
+                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
+                      boundaryType === "CIRCLE"
+                        ? "bg-primary text-white border-primary"
+                        : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
+                    }`}
+                  >
+                    Circle Radius
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoundaryType("POLYGON")}
+                    className={`h-10 rounded-[8px] text-xs font-medium border transition-colors ${
+                      boundaryType === "POLYGON"
+                        ? "bg-primary text-white border-primary"
+                        : "bg-surface text-text-secondary border-border-input hover:border-primary/40"
+                    }`}
+                  >
+                    Polygon ({polygonPoints.length})
+                  </button>
+                </div>
               </div>
+
               <div>
                 <label className="text-xs font-medium text-text-secondary">Latitude</label>
                 <Input value={lat} onChange={(e) => setLat(e.target.value)} />
@@ -236,6 +332,31 @@ export function GfenceAdminConsole() {
                 <label className="text-xs font-medium text-text-secondary">Longitude</label>
                 <Input value={lng} onChange={(e) => setLng(e.target.value)} />
               </div>
+
+              {boundaryType === "CIRCLE" && (
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-text-secondary">Radius (meters)</label>
+                    <span className="text-xs font-semibold text-primary">{parsedRadius} m</span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={20}
+                      max={1000}
+                      step={10}
+                      value={Math.min(1000, Math.max(20, parsedRadius))}
+                      onChange={(e) => setRadiusMeters(e.target.value)}
+                      className="flex-1 accent-primary"
+                    />
+                    <Input
+                      value={radiusMeters}
+                      onChange={(e) => setRadiusMeters(e.target.value)}
+                      className="w-24"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -266,37 +387,58 @@ export function GfenceAdminConsole() {
           </CardContent>
         </Card>
 
-        {/* Configured Branches List */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">Configured G-Fence Branches</CardTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => queryClient.invalidateQueries({ queryKey: ["gfence-branches"] })}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
+        <Card className="xl:col-span-7">
+          <CardHeader>
+            <CardTitle className="text-base">Google Maps Location Selector</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
-            {branchesLoading ? (
-              <p className="text-xs text-text-secondary">Loading G-Fence branches…</p>
-            ) : branchesError ? (
-              <p className="text-xs text-warning">{(branchesError as Error).message}</p>
-            ) : (branchesRes?.branches?.length ?? 0) === 0 ? (
-              <p className="text-xs text-text-tertiary">No branches configured yet.</p>
-            ) : (
-              branchesRes!.branches.map((b) => (
+          <CardContent>
+            <GoogleGeofenceMapPicker
+              lat={parsedLat}
+              lng={parsedLng}
+              radiusMeters={parsedRadius}
+              boundaryType={boundaryType}
+              polygon={polygonPoints}
+              height={360}
+              onChangeCoordinates={(newLat, newLng) => {
+                setLat(String(newLat));
+                setLng(String(newLng));
+              }}
+              onChangeRadius={(r) => setRadiusMeters(String(r))}
+              onChangePolygon={(pts) => setPolygonPoints(pts)}
+            />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Configured Branches List */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-base">Configured G-Fence Branches</CardTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => queryClient.invalidateQueries({ queryKey: ["gfence-branches"] })}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {branchesLoading ? (
+            <p className="text-xs text-text-secondary">Loading G-Fence branches…</p>
+          ) : branchesError ? (
+            <p className="text-xs text-warning">{(branchesError as Error).message}</p>
+          ) : (branchesRes?.branches?.length ?? 0) === 0 ? (
+            <p className="text-xs text-text-tertiary">No branches configured yet.</p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {branchesRes!.branches.map((b) => (
                 <button
                   type="button"
                   key={b.id}
                   onClick={() => {
                     setSelectedErpBranch(b.name);
-                    setBranchCode(b.code || "");
-                    if (b.lat != null) setLat(String(b.lat));
-                    if (b.lng != null) setLng(String(b.lng));
-                    if (b.radius_meters != null) setRadiusMeters(String(b.radius_meters));
+                    loadBranchIntoForm(b.name, b.code || undefined, branchesRes?.branches);
                   }}
                   className="w-full text-left rounded-[8px] border border-border-light p-2.5 text-xs flex items-center justify-between hover:border-primary/40 transition-colors"
                 >
@@ -310,11 +452,11 @@ export function GfenceAdminConsole() {
                   </div>
                   <Badge variant="success" className="text-[10px]">Active</Badge>
                 </button>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Organization-Wide Attendance Table */}
       <Card>

@@ -67,6 +67,14 @@ export async function getGfenceBranches(): Promise<{
   return parseApiJson(res);
 }
 
+export async function getGfenceMapsConfig(): Promise<{
+  enabled: boolean;
+  apiKey: string | null;
+}> {
+  const res = await fetch("/api/gfence/maps-config", { cache: "no-store" });
+  return parseApiJson(res);
+}
+
 export async function saveGfenceBranch(payload: {
   name: string;
   code?: string;
@@ -76,6 +84,7 @@ export async function saveGfenceBranch(payload: {
   lng: number;
   boundaryType?: "CIRCLE" | "POLYGON" | "NONE";
   radiusMeters?: number;
+  polygon?: Array<{ lat: number; lng: number }>;
 }) {
   const res = await fetch("/api/gfence/branches", {
     method: "POST",

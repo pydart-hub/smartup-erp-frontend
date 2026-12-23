@@ -18,6 +18,7 @@ import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { GoogleGeofenceMapPicker, type GeoPoint } from "@/components/attendance/GoogleGeofenceMapPicker";
 import { useAuth } from "@/lib/hooks/useAuth";
 import {
   getGfenceAttendance,
@@ -36,7 +37,20 @@ interface StaffStatusPayload {
   staff?: {
     fullName?: string;
     email?: string;
-    branch?: { id?: string; name?: string; code?: string | null };
+    branch?: {
+      id?: string;
+      name?: string;
+      code?: string | null;
+      lat?: number | null;
+      lng?: number | null;
+      geofence?: {
+        boundaryType?: "CIRCLE" | "POLYGON" | "NONE";
+        centerLat?: number | null;
+        centerLng?: number | null;
+        radiusMeters?: number | null;
+        polygon?: GeoPoint[] | null;
+      };
+    };
   };
   today?: {
     status?: string;
@@ -345,6 +359,28 @@ export function StaffPunchView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Live Branch Geofence Map Preview */}
+      {status?.staff?.branch && (status.staff.branch.lat != null || (status.staff.branch.geofence?.polygon?.length ?? 0) > 0) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Branch Geofence Map</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <GoogleGeofenceMapPicker
+              readOnly
+              lat={status.staff.branch.geofence?.centerLat ?? status.staff.branch.lat ?? null}
+              lng={status.staff.branch.geofence?.centerLng ?? status.staff.branch.lng ?? null}
+              radiusMeters={status.staff.branch.geofence?.radiusMeters ?? 150}
+              boundaryType={status.staff.branch.geofence?.boundaryType ?? "CIRCLE"}
+              polygon={status.staff.branch.geofence?.polygon ?? []}
+              userLat={gps?.lat ?? null}
+              userLng={gps?.lng ?? null}
+              height={240}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Personal Recent Punch History */}
       <Card>

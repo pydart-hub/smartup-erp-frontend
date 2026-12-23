@@ -292,3 +292,28 @@ export async function gfenceReviewRequest(
     },
   );
 }
+
+export async function gfenceGetMapsConfig() {
+  const { workspaceSlug } = await getGfenceConfig();
+  try {
+    const data = await gfenceFetch<{ enabled: boolean; apiKey: string | null }>(
+      `/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/maps/config`,
+      { asAdmin: true },
+    );
+    if (data.apiKey) {
+      return data;
+    }
+  } catch {
+    // Fall back to ERP runtime key if admin maps/config is not reachable
+  }
+
+  const fallbackKey =
+    (await getRuntimeEnv("GOOGLE_MAPS_API_KEY"))?.trim() ||
+    (await getRuntimeEnv("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"))?.trim() ||
+    null;
+
+  return {
+    enabled: Boolean(fallbackKey),
+    apiKey: fallbackKey,
+  };
+}
