@@ -278,7 +278,10 @@ export function GfenceAdminConsole() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="default" className="text-[11px]">
+            Powered by Stibe Labs
+          </Badge>
           {health?.ok ? (
             <Badge variant="success">
               {health.serviceBindingActive ? "Service Binding Active" : "Connected"} · {health.workspaceSlug}

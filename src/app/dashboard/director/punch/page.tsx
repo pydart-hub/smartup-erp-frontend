@@ -1,5 +1,5 @@
-import { StaffPunchView } from "@/components/attendance/StaffPunchView";
+import { redirect } from "next/navigation";
 
-export default function RolePunchPage() {
-  return <StaffPunchView />;
+export default function DirectorPunchRedirectPage() {
+  redirect("/dashboard/director/geofence");
 }

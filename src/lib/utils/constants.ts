@@ -251,7 +251,6 @@ export const BRANCH_MANAGER_NAV: NavItem[] = [
 
 export const DIRECTOR_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/director", icon: "LayoutDashboard", emoji: "📊" },
-  { label: "My Punch In/Out", href: "/dashboard/director/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Geofence Setup", href: "/dashboard/director/geofence", icon: "MapPin", emoji: "📍" },
   { label: "Crash Course", href: "/dashboard/director/crash-course", icon: "Zap", emoji: "⚡" },
   { label: "Branch Monitoring", href: "/dashboard/director/branch-monitoring", icon: "Target", emoji: "🎯" },
@@ -372,7 +371,6 @@ export const PARENT_NAV: NavItem[] = [
 export const HR_MANAGER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard/hr-manager", icon: "LayoutDashboard", emoji: "📊" },
   { label: "Geofence Setup", href: "/dashboard/hr-manager/geofence", icon: "MapPin", emoji: "📍" },
-  { label: "My Punch In/Out", href: "/dashboard/hr-manager/punch", icon: "LogIn", emoji: "🕒" },
   { label: "Report", href: "/dashboard/hr-manager/report", icon: "FileBarChart", emoji: "📈" },
 ];
 

@@ -178,6 +178,16 @@ export function proxy(request: NextRequest) {
     const canAccessHrAdmin = ["HR Manager", "HR User", "Director", "Management", "Administrator", "System Manager"].some(
       (r) => roles.includes(r),
     );
+    if (pathname.startsWith("/dashboard/hr-manager/punch")) {
+      return NextResponse.redirect(
+        new URL(canAccessHrAdmin ? "/dashboard/hr-manager/geofence" : primaryRoute, request.url),
+      );
+    }
+    if (pathname.startsWith("/dashboard/director/punch")) {
+      return NextResponse.redirect(
+        new URL(canAccessHrAdmin ? "/dashboard/director/geofence" : primaryRoute, request.url),
+      );
+    }
     if (pathname.startsWith("/dashboard/hr-manager") && !canAccessHrAdmin) {
       return NextResponse.redirect(new URL(primaryRoute, request.url));
     }
