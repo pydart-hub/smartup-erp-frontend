@@ -334,11 +334,12 @@ export async function gfenceGetMapsConfig() {
   };
 }
 
-export async function gfenceListStaff(params?: { branchId?: string; search?: string }) {
+export async function gfenceListStaff(params?: { branchId?: string; search?: string; limit?: number }) {
   const { workspaceSlug } = await getGfenceConfig();
   const qs = new URLSearchParams();
   if (params?.branchId) qs.set("branchId", params.branchId);
   if (params?.search) qs.set("search", params.search);
+  qs.set("limit", String(params?.limit ?? 500));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
 
   return gfenceFetch<{

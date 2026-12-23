@@ -203,10 +203,11 @@ export interface GfenceStaffRecord {
   updatedAt: string;
 }
 
-export async function getGfenceStaff(params?: { branchId?: string; search?: string }) {
+export async function getGfenceStaff(params?: { branchId?: string; search?: string; limit?: number }) {
   const qs = new URLSearchParams();
   if (params?.branchId) qs.set("branchId", params.branchId);
   if (params?.search) qs.set("search", params.search);
+  qs.set("limit", String(params?.limit ?? 500));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   const res = await fetch(`/api/gfence/staff${suffix}`, { cache: "no-store" });
   return parseApiJson<{

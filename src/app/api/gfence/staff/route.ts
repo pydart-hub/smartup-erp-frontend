@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
     const data = await gfenceListStaff({
       branchId: sp.get("branchId") || undefined,
       search: sp.get("search") || undefined,
+      limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
     });
     return NextResponse.json({ data });
   } catch (err) {

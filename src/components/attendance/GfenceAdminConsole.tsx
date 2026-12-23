@@ -157,21 +157,31 @@ export function GfenceAdminConsole() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedErpBranch, branchesRes?.branches]);
 
-  const { data: empRes } = useQuery({
-    queryKey: ["gfence-erp-employees", selectedErpBranch],
+  const { data: allEmpRes } = useQuery({
+    queryKey: ["gfence-erp-employees-all"],
     queryFn: () =>
       getEmployees({
-        company: selectedErpBranch || undefined,
         status: "Active",
-        limit_page_length: 300,
+        limit_page_length: 500,
       }),
-    enabled: !!selectedErpBranch,
     staleTime: 5 * 60_000,
   });
 
+  const allErpEmployees = useMemo(() => allEmpRes?.data ?? [], [allEmpRes?.data]);
+
+  const selectedBranchEmployees = useMemo(
+    () =>
+      allErpEmployees.filter(
+        (e) =>
+          selectedErpBranch &&
+          e.company?.toLowerCase() === selectedErpBranch.toLowerCase(),
+      ),
+    [allErpEmployees, selectedErpBranch],
+  );
+
   const syncableStaff = useMemo(
     () =>
-      (empRes?.data ?? [])
+      selectedBranchEmployees
         .map((e) => ({
           email: (e.user_id || e.personal_email || "").trim().toLowerCase(),
           fullName: e.employee_name,
@@ -180,7 +190,7 @@ export function GfenceAdminConsole() {
           isActive: true,
         }))
         .filter((s) => s.email.includes("@")),
-    [empRes, selectedErpBranch],
+    [selectedBranchEmployees, selectedErpBranch],
   );
 
   const saveBranchMut = useMutation({
@@ -625,11 +635,13 @@ export function GfenceAdminConsole() {
         </CardContent>
       </Card>
 
-      {/* Staff Adding & Branch Assignment */}
+      {/* Staff Adding & Branch Assignment (Branch-Wise View) */}
       <GfenceStaffManager
         branches={branchesRes?.branches ?? []}
+        erpBranchNames={filteredErpBranches.map((b) => b.name)}
         selectedErpBranch={selectedErpBranch}
-        erpEmployees={empRes?.data ?? []}
+        erpEmployees={selectedBranchEmployees}
+        allErpEmployees={allErpEmployees}
         onFeedback={(msg) => setFeedback(msg)}
       />
 
