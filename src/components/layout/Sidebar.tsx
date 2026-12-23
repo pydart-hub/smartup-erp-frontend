@@ -254,6 +254,9 @@ export function Sidebar({ navItems = BRANCH_MANAGER_NAV }: SidebarProps) {
     [enhancedNavItems, pendingCount],
   );
 
+  // White-label attribution is shown at the bottom of the sidebar only on G-Fence integrated pages
+  const isGfencePage = /^\/dashboard\/[^/]+\/(geofence|punch)(\/|$)/.test(pathname);
+
   // Logo link: first nav item's href (works for any role)
   const homeHref = navItems[0]?.href ?? "/dashboard/branch-manager";
 
@@ -562,7 +565,23 @@ export function Sidebar({ navItems = BRANCH_MANAGER_NAV }: SidebarProps) {
           })}
         </nav>
 
-        {/* Bottom toggle removed */}
+        {isGfencePage && (
+          <div className="border-t border-border-light px-3 py-2.5 text-center">
+            {!sidebarCollapsed ? (
+              <p className="text-[11px] font-medium text-text-tertiary leading-tight">
+                Integrated with <span className="font-semibold text-primary">Gfence</span> by{" "}
+                <span className="font-semibold text-text-secondary">Stibe Labs</span>
+              </p>
+            ) : (
+              <span
+                title="Integrated with Gfence by Stibe Labs"
+                className="text-[10px] font-semibold text-primary tracking-tight"
+              >
+                GF
+              </span>
+            )}
+          </div>
+        )}
       </aside>
     </>
   );

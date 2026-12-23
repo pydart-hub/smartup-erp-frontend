@@ -607,9 +607,6 @@ export function StaffPunchView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="default" className="text-[11px]">
-            Integrated with Gfence by Stibe Labs
-          </Badge>
           <Badge
             variant={
               shiftStatus === "COMPLETED"
