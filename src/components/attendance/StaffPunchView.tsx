@@ -89,11 +89,11 @@ export function StaffPunchView() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  const captureGps = useCallback(async () => {
+  const captureGps = useCallback(async (forceFresh = false) => {
     setGpsLoading(true);
     setGpsError(null);
     try {
-      const fix = await getBrowserLocation();
+      const fix = await getBrowserLocation({ forceFresh });
       setGps({
         lat: fix.lat,
         lng: fix.lng,
@@ -168,6 +168,8 @@ export function StaffPunchView() {
     },
   });
 
+  const maxGpsAccuracyMeters = status?.rules?.maxGpsAccuracyMeters ?? 250;
+  const gpsTooWeak = Boolean(gps && maxGpsAccuracyMeters > 0 && gps.accuracyMeters > maxGpsAccuracyMeters);
   const shiftStatus = status?.today?.status || (canPunchOut ? (isOnBreak ? "ON_BREAK" : "OPEN") : "NOT_PUNCHED_IN");
 
   return (
@@ -235,7 +237,8 @@ export function StaffPunchView() {
               variant="ghost"
               size="sm"
               onClick={() => {
-                captureGps();
+                setFeedback(null);
+                captureGps(true);
                 refetchStatus();
               }}
               disabled={gpsLoading || statusLoading}
@@ -245,16 +248,29 @@ export function StaffPunchView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-[10px] border border-border-light bg-app-bg p-3 text-xs space-y-1">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-text-secondary flex items-center gap-1.5">
                   <LocateFixed className="h-3.5 w-3.5 text-primary" /> Current GPS Fix
                 </span>
-                {gps && <Badge variant="success" className="text-[10px]">Ready (±{gps.accuracyMeters}m)</Badge>}
+                {gps && (
+                  <Badge variant={gpsTooWeak ? "warning" : "success"} className="text-[10px]">
+                    {gpsTooWeak
+                      ? `Weak (±${gps.accuracyMeters}m > ${maxGpsAccuracyMeters}m)`
+                      : `Ready (±${gps.accuracyMeters}m)`}
+                  </Badge>
+                )}
               </div>
               {gps ? (
-                <p className="text-text-primary font-mono">
-                  {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} · {gps.capturedAt}
-                </p>
+                <>
+                  <p className="text-text-primary font-mono">
+                    {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} · {gps.capturedAt}
+                  </p>
+                  {gpsTooWeak && (
+                    <p className="text-warning">
+                      Location accuracy is ±{gps.accuracyMeters}m (limit ±{maxGpsAccuracyMeters}m). Click refresh or wait outdoors for a sharper fix.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-warning">
                   {gpsError || "Acquiring GPS coordinates…"}

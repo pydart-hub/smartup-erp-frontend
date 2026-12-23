@@ -22,12 +22,67 @@ function formatGeolocationError(err: unknown): string {
   return geoErr?.message || "Unable to retrieve current GPS location.";
 }
 
+function toResult(
+  pos: GeolocationPosition,
+  source: "high-accuracy" | "network-fallback",
+): BrowserLocationResult {
+  return {
+    lat: Number(pos.coords.latitude.toFixed(6)),
+    lng: Number(pos.coords.longitude.toFixed(6)),
+    accuracyMeters: Math.round(pos.coords.accuracy),
+    source,
+  };
+}
+
+/**
+ * Listen briefly with watchPosition so GPS hardware / Wi-Fi triangulation
+ * can sharpen a coarse initial fix (e.g. > 80m) before returning.
+ */
+function refineLocationBriefly(
+  initial: BrowserLocationResult,
+  windowMs = 2200,
+): Promise<BrowserLocationResult> {
+  if (initial.accuracyMeters <= 80 || typeof navigator === "undefined" || !navigator.geolocation.watchPosition) {
+    return Promise.resolve(initial);
+  }
+  return new Promise((resolve) => {
+    let best = initial;
+    let settled = false;
+    let watchId = 0;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      navigator.geolocation.clearWatch(watchId);
+      resolve(best);
+    };
+
+    const timer = setTimeout(finish, windowMs);
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const candidate = toResult(pos, "high-accuracy");
+        if (candidate.accuracyMeters < best.accuracyMeters) {
+          best = candidate;
+        }
+        if (best.accuracyMeters <= 65) {
+          clearTimeout(timer);
+          finish();
+        }
+      },
+      () => {
+        // Keep the initial fix if refinement watch errors out.
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: windowMs },
+    );
+  });
+}
+
 /**
  * Two-stage browser geolocation helper:
- * 1. Tries high-accuracy GPS first (short 6s timeout).
+ * 1. Tries high-accuracy GPS first (short 6s timeout) and briefly refines coarse fixes.
  * 2. Falls back to network/Wi-Fi positioning on desktop/laptop browsers when GPS hardware is absent or times out.
  */
-export async function getBrowserLocation(): Promise<BrowserLocationResult> {
+export async function getBrowserLocation(options?: { forceFresh?: boolean }): Promise<BrowserLocationResult> {
   if (typeof window === "undefined" || typeof navigator === "undefined" || !navigator.geolocation) {
     throw new Error("Geolocation is not supported in this browser.");
   }
@@ -40,14 +95,9 @@ export async function getBrowserLocation(): Promise<BrowserLocationResult> {
     const pos = await requestPosition({
       enableHighAccuracy: true,
       timeout: 6000,
-      maximumAge: 15_000,
+      maximumAge: options?.forceFresh ? 0 : 10_000,
     });
-    return {
-      lat: Number(pos.coords.latitude.toFixed(6)),
-      lng: Number(pos.coords.longitude.toFixed(6)),
-      accuracyMeters: Math.round(pos.coords.accuracy),
-      source: "high-accuracy",
-    };
+    return await refineLocationBriefly(toResult(pos, "high-accuracy"));
   } catch (err) {
     const code = (err as { code?: number } | undefined)?.code;
     // Permission denied cannot succeed on fallback
@@ -58,14 +108,9 @@ export async function getBrowserLocation(): Promise<BrowserLocationResult> {
       const pos = await requestPosition({
         enableHighAccuracy: false,
         timeout: 10_000,
-        maximumAge: 60_000,
+        maximumAge: options?.forceFresh ? 0 : 30_000,
       });
-      return {
-        lat: Number(pos.coords.latitude.toFixed(6)),
-        lng: Number(pos.coords.longitude.toFixed(6)),
-        accuracyMeters: Math.round(pos.coords.accuracy),
-        source: "network-fallback",
-      };
+      return toResult(pos, "network-fallback");
     } catch (fallbackErr) {
       throw new Error(formatGeolocationError(fallbackErr));
     }
