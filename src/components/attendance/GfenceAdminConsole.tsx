@@ -21,6 +21,7 @@ import {
   type GeoPoint,
 } from "@/components/attendance/GoogleGeofenceMapPicker";
 import { GfenceLiveCheckinsCard } from "@/components/attendance/GfenceLiveCheckinsCard";
+import { GfenceRequestsApprovalCard } from "@/components/attendance/GfenceRequestsApprovalCard";
 import { GfenceRulesCard } from "@/components/attendance/GfenceRulesCard";
 import { GfenceStaffManager } from "@/components/attendance/GfenceStaffManager";
 import { getBrowserLocation } from "@/lib/utils/geolocation";
@@ -486,6 +487,9 @@ export function GfenceAdminConsole() {
 
       {/* Geofence & Attendance Policy Rules */}
       <GfenceRulesCard onFeedback={(msg) => setFeedback(msg)} />
+
+      {/* Leave & WFH Approvals Queue */}
+      <GfenceRequestsApprovalCard onFeedback={(msg) => setFeedback(msg)} />
 
       {/* Live Organization Check-Ins Report */}
       <GfenceLiveCheckinsCard />

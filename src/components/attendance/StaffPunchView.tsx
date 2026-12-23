@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { GoogleGeofenceMapPicker, type GeoPoint } from "@/components/attendance/GoogleGeofenceMapPicker";
+import { GfenceStaffRequestsCard } from "@/components/attendance/GfenceStaffRequestsCard";
 import { getBrowserLocation, watchBrowserLocation } from "@/lib/utils/geolocation";
 import {
   DEFAULT_PUNCH_TOLERANCE_METERS,
@@ -1114,6 +1115,13 @@ export function StaffPunchView() {
           )}
         </CardContent>
       </Card>
+
+      {/* Self-Service Leave & WFH Requests */}
+      <GfenceStaffRequestsCard
+        gps={gps ? { lat: gps.lat, lng: gps.lng } : null}
+        dutyStart={todaySchedule?.isWorking ? todaySchedule.startTime : "09:00"}
+        dutyEnd={todaySchedule?.isWorking ? todaySchedule.endTime : "18:00"}
+      />
 
       {/* Re-Punch Reason Modal */}
       {repunchModalOpen && (

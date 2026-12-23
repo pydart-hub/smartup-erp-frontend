@@ -278,6 +278,22 @@ export async function gfenceGetAttendance(params: {
   });
 }
 
+export async function gfenceListAdminRequests(params?: { status?: string; limit?: number }) {
+  const { workspaceSlug } = await getGfenceConfig();
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  return gfenceFetch<{
+    tenant: { id: string; slug: string; name: string };
+    leaveRequests: Array<Record<string, unknown>>;
+    wfhRequests: Array<Record<string, unknown>>;
+  }>(`/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/requests${suffix}`, {
+    asAdmin: true,
+  });
+}
+
 export async function gfenceReviewRequest(
   kind: "leave" | "wfh",
   id: string,

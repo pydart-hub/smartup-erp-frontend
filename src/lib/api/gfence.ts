@@ -300,3 +300,129 @@ export async function submitGfencePunch(payload: {
   }
   return json;
 }
+
+export interface GfenceLeaveRequest {
+  id: string;
+  leaveDate: string;
+  toDate?: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | string;
+  leaveType: string;
+  isHalfDay?: boolean;
+  halfDaySlot?: string | null;
+  totalDays: number;
+  paidDays?: number;
+  unpaidDays?: number;
+  reason?: string | null;
+  reviewNote?: string | null;
+  createdAt?: string;
+  user?: { id: string; email: string; fullName: string };
+  branchName?: string | null;
+}
+
+export interface GfenceWfhRequest {
+  id: string;
+  wfhDate: string;
+  type: "WFH" | "FIELD_WORK" | string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | string;
+  reason?: string | null;
+  reviewNote?: string | null;
+  wfhLatitude?: number | null;
+  wfhLongitude?: number | null;
+  wfhRadiusMeters?: number | null;
+  createdAt?: string;
+  user?: { id: string; email: string; fullName: string };
+  branchName?: string | null;
+}
+
+export interface GfenceLeaveSummary {
+  pending?: number;
+  updates?: number;
+  balance?: {
+    year?: number;
+    quota?: number;
+    accruedToDate?: number;
+    taken?: number;
+    pending?: number;
+    remaining?: number;
+    available?: number;
+    compOffCredits?: number;
+  };
+}
+
+export async function getGfenceMyRequests() {
+  const res = await fetch("/api/gfence/my-requests", { cache: "no-store" });
+  return parseApiJson<{
+    leaveRequests: GfenceLeaveRequest[];
+    summary: GfenceLeaveSummary | null;
+    wfhRequests: GfenceWfhRequest[];
+  }>(res);
+}
+
+export async function submitGfenceLeaveRequest(payload: {
+  leaveDate: string;
+  toDate?: string;
+  dutyStartTime?: string;
+  dutyEndTime?: string;
+  leaveType: "PAID" | "CASUAL" | "MEDICAL" | "LOP" | "COMP_OFF";
+  isHalfDay?: boolean;
+  halfDaySlot?: "FIRST_HALF" | "SECOND_HALF";
+  reason?: string;
+}) {
+  const res = await fetch("/api/gfence/my-requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "leave", ...payload }),
+  });
+  return parseApiJson<{ request: GfenceLeaveRequest }>(res);
+}
+
+export async function submitGfenceWfhRequest(payload: {
+  wfhDate: string;
+  type: "WFH" | "FIELD_WORK";
+  wfhLatitude?: number;
+  wfhLongitude?: number;
+  reason?: string;
+}) {
+  const res = await fetch("/api/gfence/my-requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "wfh", ...payload }),
+  });
+  return parseApiJson<{ request: GfenceWfhRequest }>(res);
+}
+
+export async function cancelGfenceMyRequest(kind: "leave" | "wfh", id: string) {
+  const res = await fetch("/api/gfence/my-requests", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, id }),
+  });
+  return parseApiJson<{ cancelled: boolean }>(res);
+}
+
+export async function getGfenceAdminRequests(params?: { status?: string; limit?: number }) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`/api/gfence/requests${suffix}`, { cache: "no-store" });
+  return parseApiJson<{
+    tenant: { id: string; slug: string; name: string };
+    leaveRequests: GfenceLeaveRequest[];
+    wfhRequests: GfenceWfhRequest[];
+  }>(res);
+}
+
+export async function reviewGfenceRequest(payload: {
+  kind: "leave" | "wfh";
+  id: string;
+  status: "APPROVED" | "REJECTED";
+  reviewNote?: string;
+}) {
+  const res = await fetch("/api/gfence/requests", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<{ id: string; status: string }>(res);
+}
