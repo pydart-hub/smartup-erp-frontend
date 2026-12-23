@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
     lng?: number;
     accuracyMeters?: number;
     isLocationEnabled?: boolean;
+    branchId?: string;
     repunchReason?: string;
     verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
     pin?: string;

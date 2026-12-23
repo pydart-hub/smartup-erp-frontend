@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
     email?: string;
     fullName?: string;
     branchId?: string | null;
+    visitingBranchIds?: string[];
     branchCode?: string;
     branchName?: string;
     role?: "STAFF" | "MANAGER" | "ADMIN";
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
       email: body.email,
       fullName: body.fullName,
       branchId: body.branchId,
+      visitingBranchIds: Array.isArray(body.visitingBranchIds) ? body.visitingBranchIds : undefined,
       branchCode: body.branchCode,
       branchName: body.branchName,
       role: body.role,
@@ -92,6 +94,7 @@ export async function PATCH(request: NextRequest) {
     userId?: string;
     fullName?: string;
     branchId?: string | null;
+    visitingBranchIds?: string[];
     branchCode?: string;
     branchName?: string;
     role?: "STAFF" | "MANAGER" | "ADMIN";

@@ -35,6 +35,8 @@ export interface GfenceAttendanceRecord {
   isOnBreak: boolean;
   activeBreakStartedAt?: string | null;
   openSessionPunchInAt?: string | null;
+  isVisiting?: boolean;
+  mainBranchName?: string | null;
   user: { id: string; email: string; fullName: string };
   branch: { id: string; name: string | null; code: string | null } | null;
 }
@@ -55,6 +57,7 @@ export interface GfenceAttendanceRules {
   paidAwayMinutesPerDay: number;
   operatingStart: string;
   operatingEnd: string;
+  punchBranchPolicy?: "ASSIGNED_ONLY" | "ANY_TENANT_BRANCH";
 }
 
 export interface GfenceHealthResponse {
@@ -186,6 +189,12 @@ export async function getGfencePunchStatus() {
   };
 }
 
+export interface GfenceVisitingBranchRef {
+  id: string;
+  name: string | null;
+  code: string | null;
+}
+
 export interface GfenceStaffRecord {
   id: string;
   email: string;
@@ -194,6 +203,8 @@ export interface GfenceStaffRecord {
   isActive: boolean;
   branchId: string | null;
   branch: { id: string; name: string | null; code: string | null } | null;
+  visitingBranchIds?: string[];
+  visitingBranches?: GfenceVisitingBranchRef[];
   verification: {
     enrolled: boolean;
     enrolledMethod: string | null;
@@ -220,6 +231,7 @@ export async function saveGfenceStaffMember(payload: {
   email: string;
   fullName: string;
   branchId?: string | null;
+  visitingBranchIds?: string[];
   branchCode?: string;
   branchName?: string;
   role?: "STAFF" | "MANAGER" | "ADMIN";
@@ -239,6 +251,7 @@ export async function updateGfenceStaffAssignment(payload: {
   userId: string;
   fullName?: string;
   branchId?: string | null;
+  visitingBranchIds?: string[];
   role?: "STAFF" | "MANAGER" | "ADMIN";
   isActive?: boolean;
 }) {
@@ -282,6 +295,7 @@ export async function submitGfencePunch(payload: {
   lat: number;
   lng: number;
   accuracyMeters?: number;
+  branchId?: string;
   repunchReason?: string;
   verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
   pin?: string;

@@ -59,6 +59,7 @@ export function GfenceStaffManager({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [assignBranchId, setAssignBranchId] = useState<string>("");
+  const [visitingBranchIds, setVisitingBranchIds] = useState<string[]>([]);
   const [role, setRole] = useState<"STAFF" | "MANAGER" | "ADMIN">("STAFF");
   const [pin, setPin] = useState("");
   const [password, setPassword] = useState("");
@@ -67,6 +68,8 @@ export function GfenceStaffManager({
 
   const [activeTabKey, setActiveTabKey] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [editingVisitingUserId, setEditingVisitingUserId] = useState<string | null>(null);
+  const [editingVisitingIds, setEditingVisitingIds] = useState<string[]>([]);
 
   const {
     data: staffRes,
@@ -118,22 +121,35 @@ export function GfenceStaffManager({
       });
     }
 
-    // Group synced G-Fence staff by assigned branch
+    // Group synced G-Fence staff by Main Branch + include them under Visiting Branch tabs
     for (const s of registeredStaff) {
-      if (!s.branchId || !s.branch?.name) continue;
-      const k = addKey(s.branch.name);
-      const item = map.get(k);
-      if (item) {
-        item.syncedStaff.push(s);
-      } else {
-        map.set(k, {
-          key: k,
-          label: s.branch.name,
-          gfenceBranch: branches.find((b) => b.id === s.branchId) ?? null,
-          syncedStaff: [s],
-          unregisteredErpStaff: [],
-          totalErpCount: 0,
-        });
+      const seenTabKeys = new Set<string>();
+      if (s.branchId && s.branch?.name) {
+        const k = addKey(s.branch.name);
+        seenTabKeys.add(k);
+        const item = map.get(k);
+        if (item) {
+          item.syncedStaff.push(s);
+        } else {
+          map.set(k, {
+            key: k,
+            label: s.branch.name,
+            gfenceBranch: branches.find((b) => b.id === s.branchId) ?? null,
+            syncedStaff: [s],
+            unregisteredErpStaff: [],
+            totalErpCount: 0,
+          });
+        }
+      }
+      for (const vb of s.visitingBranches ?? []) {
+        if (!vb.name) continue;
+        const vk = addKey(vb.name);
+        if (seenTabKeys.has(vk)) continue;
+        seenTabKeys.add(vk);
+        const vItem = map.get(vk);
+        if (vItem) {
+          vItem.syncedStaff.push(s);
+        }
       }
     }
 
@@ -230,6 +246,9 @@ export function GfenceStaffManager({
         email: targetEmail,
         fullName: targetName,
         branchId: targetBranchId,
+        visitingBranchIds: override
+          ? undefined
+          : visitingBranchIds.filter((id) => id !== targetBranchId),
         role: override?.role ?? role,
         isActive: true,
         pin: targetPin || undefined,
@@ -246,6 +265,7 @@ export function GfenceStaffManager({
       setEmail("");
       setPin("");
       setPassword("");
+      setVisitingBranchIds([]);
       queryClient.invalidateQueries({ queryKey: ["gfence-staff-directory"] });
     },
     onError: (err) => onFeedback({ kind: "err", text: (err as Error).message }),
@@ -283,6 +303,7 @@ export function GfenceStaffManager({
     mutationFn: (payload: {
       userId: string;
       branchId?: string | null;
+      visitingBranchIds?: string[];
       role?: "STAFF" | "MANAGER" | "ADMIN";
       isActive?: boolean;
     }) => updateGfenceStaffAssignment(payload),
@@ -291,6 +312,7 @@ export function GfenceStaffManager({
         kind: "ok",
         text: `Updated ${res.staff.fullName} (${res.staff.branch?.name || "Unassigned"}).`,
       });
+      setEditingVisitingUserId(null);
       queryClient.invalidateQueries({ queryKey: ["gfence-staff-directory"] });
     },
     onError: (err) => onFeedback({ kind: "err", text: (err as Error).message }),
@@ -442,10 +464,14 @@ export function GfenceStaffManager({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-text-secondary">Assign Branch</label>
+                <label className="text-xs font-medium text-text-secondary">Main Branch</label>
                 <select
                   value={assignBranchId}
-                  onChange={(e) => setAssignBranchId(e.target.value)}
+                  onChange={(e) => {
+                    const nextMain = e.target.value;
+                    setAssignBranchId(nextMain);
+                    setVisitingBranchIds((prev) => prev.filter((id) => id !== nextMain));
+                  }}
                   className="mt-1 w-full h-10 rounded-[10px] border border-border-input bg-surface px-3 text-sm text-text-primary"
                 >
                   <option value="">Unassigned</option>
@@ -487,6 +513,43 @@ export function GfenceStaffManager({
                 />
               </div>
             </div>
+
+            {branches.filter((b) => b.id !== assignBranchId).length > 0 && (
+              <div>
+                <label className="text-xs font-medium text-text-secondary block mb-1.5">
+                  Visiting Branches (Optional — staff can also punch at checked branches)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {branches
+                    .filter((b) => b.id !== assignBranchId)
+                    .map((b) => {
+                      const checked = visitingBranchIds.includes(b.id);
+                      return (
+                        <label
+                          key={b.id}
+                          className={`inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? "border-primary bg-primary/10 text-primary font-medium"
+                              : "border-border-light bg-app-bg text-text-secondary"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setVisitingBranchIds((prev) =>
+                                checked ? prev.filter((id) => id !== b.id) : [...prev, b.id],
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded accent-primary"
+                          />
+                          <span>{b.name}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <p className="text-[11px] text-text-tertiary">
@@ -664,90 +727,220 @@ export function GfenceStaffManager({
                   <tr className="border-b border-border-light text-left text-text-secondary">
                     <th className="py-2.5 pr-4">Staff Member</th>
                     <th className="py-2.5 pr-4">Email</th>
-                    <th className="py-2.5 pr-4">Assigned Branch</th>
+                    <th className="py-2.5 pr-4">Main Branch</th>
+                    <th className="py-2.5 pr-4">Visiting Branches</th>
                     <th className="py-2.5 pr-4">Role</th>
                     <th className="py-2.5 pr-4">Verification</th>
                     <th className="py-2.5">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedSyncedStaff.map((s) => (
-                    <tr key={s.id} className="border-b border-border-light/60 hover:bg-app-bg/50">
-                      <td className="py-2.5 pr-4 font-medium text-text-primary">{s.fullName}</td>
-                      <td className="py-2.5 pr-4 text-text-secondary">{s.email}</td>
-                      <td className="py-2.5 pr-4">
-                        <select
-                          aria-label={`Branch for ${s.fullName}`}
-                          value={s.branchId ?? ""}
-                          disabled={updateAssignmentMut.isPending}
-                          onChange={(e) =>
-                            updateAssignmentMut.mutate({
-                              userId: s.id,
-                              branchId: e.target.value || null,
-                            })
-                          }
-                          className="h-8 rounded-[6px] border border-border-input bg-surface px-2 text-xs text-text-primary min-w-[170px]"
-                        >
-                          <option value="">Unassigned</option>
-                          {branches.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-2.5 pr-4">
-                        <select
-                          aria-label={`Role for ${s.fullName}`}
-                          value={s.role}
-                          disabled={updateAssignmentMut.isPending}
-                          onChange={(e) =>
-                            updateAssignmentMut.mutate({
-                              userId: s.id,
-                              role: e.target.value as "STAFF" | "MANAGER" | "ADMIN",
-                            })
-                          }
-                          className="h-8 rounded-[6px] border border-border-input bg-surface px-2 text-xs text-text-primary"
-                        >
-                          <option value="STAFF">STAFF</option>
-                          <option value="MANAGER">MANAGER</option>
-                          <option value="ADMIN">ADMIN</option>
-                        </select>
-                      </td>
-                      <td className="py-2.5 pr-4">
-                        {s.verification.enrolled ? (
-                          <Badge variant="success" className="text-[10px]">
-                            <ShieldCheck className="h-3 w-3 mr-1" />
-                            {s.verification.enrolledMethod || "Enrolled"}
-                          </Badge>
-                        ) : (
-                          <Badge variant="default" className="text-[10px]">
-                            Geofence Tap
-                          </Badge>
+                  {displayedSyncedStaff.map((s) => {
+                    const isVisitingInTab = Boolean(
+                      currentTab &&
+                        s.branch?.name?.trim().toLowerCase() !== currentTab.key &&
+                        (s.visitingBranches ?? []).some(
+                          (vb) => (vb.name || "").trim().toLowerCase() === currentTab.key,
+                        ),
+                    );
+                    const isEditingVisiting = editingVisitingUserId === s.id;
+                    const visitingList = s.visitingBranches ?? [];
+                    const currentVisitingIds =
+                      s.visitingBranchIds ?? visitingList.map((vb) => vb.id);
+
+                    return (
+                      <React.Fragment key={s.id}>
+                        <tr className="border-b border-border-light/60 hover:bg-app-bg/50">
+                          <td className="py-2.5 pr-4 font-medium text-text-primary">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>{s.fullName}</span>
+                              {isVisitingInTab && (
+                                <Badge variant="warning" className="text-[10px]">
+                                  Visiting · Main: {s.branch?.name || "Unassigned"}
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-4 text-text-secondary">{s.email}</td>
+                          <td className="py-2.5 pr-4">
+                            <select
+                              aria-label={`Main branch for ${s.fullName}`}
+                              value={s.branchId ?? ""}
+                              disabled={updateAssignmentMut.isPending}
+                              onChange={(e) => {
+                                const nextMain = e.target.value || null;
+                                const cleanedVisiting = nextMain
+                                  ? currentVisitingIds.filter((id) => id !== nextMain)
+                                  : currentVisitingIds;
+                                updateAssignmentMut.mutate({
+                                  userId: s.id,
+                                  branchId: nextMain,
+                                  visitingBranchIds: cleanedVisiting,
+                                });
+                              }}
+                              className="h-8 rounded-[6px] border border-border-input bg-surface px-2 text-xs text-text-primary min-w-[170px]"
+                            >
+                              <option value="">Unassigned</option>
+                              {branches.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <div className="flex items-center gap-1.5 flex-wrap max-w-[230px]">
+                              {visitingList.map((vb) => (
+                                <Badge key={vb.id} variant="default" className="text-[10px]">
+                                  {vb.code || vb.name}
+                                </Badge>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditingVisiting) {
+                                    setEditingVisitingUserId(null);
+                                  } else {
+                                    setEditingVisitingUserId(s.id);
+                                    setEditingVisitingIds(currentVisitingIds);
+                                  }
+                                }}
+                                className="inline-flex items-center rounded-[6px] border border-border-light bg-app-bg px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/40"
+                              >
+                                {isEditingVisiting
+                                  ? "Close"
+                                  : visitingList.length > 0
+                                    ? "Edit"
+                                    : "+ Visiting"}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <select
+                              aria-label={`Role for ${s.fullName}`}
+                              value={s.role}
+                              disabled={updateAssignmentMut.isPending}
+                              onChange={(e) =>
+                                updateAssignmentMut.mutate({
+                                  userId: s.id,
+                                  role: e.target.value as "STAFF" | "MANAGER" | "ADMIN",
+                                })
+                              }
+                              className="h-8 rounded-[6px] border border-border-input bg-surface px-2 text-xs text-text-primary"
+                            >
+                              <option value="STAFF">STAFF</option>
+                              <option value="MANAGER">MANAGER</option>
+                              <option value="ADMIN">ADMIN</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            {s.verification.enrolled ? (
+                              <Badge variant="success" className="text-[10px]">
+                                <ShieldCheck className="h-3 w-3 mr-1" />
+                                {s.verification.enrolledMethod || "Enrolled"}
+                              </Badge>
+                            ) : (
+                              <Badge variant="default" className="text-[10px]">
+                                Geofence Tap
+                              </Badge>
+                            )}
+                          </td>
+                          <td className="py-2.5">
+                            <button
+                              type="button"
+                              disabled={updateAssignmentMut.isPending}
+                              onClick={() =>
+                                updateAssignmentMut.mutate({
+                                  userId: s.id,
+                                  isActive: !s.isActive,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium border transition-colors ${
+                                s.isActive
+                                  ? "bg-success/10 text-success border-success/20 hover:bg-success/20"
+                                  : "bg-error/10 text-error border-error/20 hover:bg-error/20"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {s.isActive ? "Active" : "Disabled"}
+                            </button>
+                          </td>
+                        </tr>
+
+                        {isEditingVisiting && (
+                          <tr className="border-b border-border-light bg-app-bg/70">
+                            <td colSpan={7} className="p-3">
+                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                                <div className="space-y-1.5">
+                                  <p className="text-[11px] font-semibold text-text-primary">
+                                    Visiting Branches for {s.fullName} (Main:{" "}
+                                    {s.branch?.name || "Unassigned"})
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {branches
+                                      .filter((b) => b.id !== s.branchId)
+                                      .map((b) => {
+                                        const checked = editingVisitingIds.includes(b.id);
+                                        return (
+                                          <label
+                                            key={b.id}
+                                            className={`inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-xs cursor-pointer ${
+                                              checked
+                                                ? "border-primary bg-primary/10 text-primary font-medium"
+                                                : "border-border-light bg-surface text-text-secondary"
+                                            }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={() =>
+                                                setEditingVisitingIds((prev) =>
+                                                  checked
+                                                    ? prev.filter((id) => id !== b.id)
+                                                    : [...prev, b.id],
+                                                )
+                                              }
+                                              className="h-3.5 w-3.5 rounded accent-primary"
+                                            />
+                                            <span>{b.name}</span>
+                                          </label>
+                                        );
+                                      })}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditingVisitingUserId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={updateAssignmentMut.isPending}
+                                    onClick={() =>
+                                      updateAssignmentMut.mutate({
+                                        userId: s.id,
+                                        visitingBranchIds: editingVisitingIds.filter(
+                                          (id) => id !== s.branchId,
+                                        ),
+                                      })
+                                    }
+                                  >
+                                    Save Visiting Branches
+                                  </Button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="py-2.5">
-                        <button
-                          type="button"
-                          disabled={updateAssignmentMut.isPending}
-                          onClick={() =>
-                            updateAssignmentMut.mutate({
-                              userId: s.id,
-                              isActive: !s.isActive,
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium border transition-colors ${
-                            s.isActive
-                              ? "bg-success/10 text-success border-success/20 hover:bg-success/20"
-                              : "bg-error/10 text-error border-error/20 hover:bg-error/20"
-                          }`}
-                        >
-                          <CheckCircle2 className="h-3 w-3" />
-                          {s.isActive ? "Active" : "Disabled"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

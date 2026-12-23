@@ -77,26 +77,33 @@ interface ScheduleDay {
   endTime: string;
 }
 
+interface BranchGeoItem {
+  id?: string;
+  name?: string;
+  code?: string | null;
+  location?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  accessType?: "MAIN" | "VISITING" | string;
+  geofence?: {
+    boundaryType?: "CIRCLE" | "POLYGON" | "NONE";
+    centerLat?: number | null;
+    centerLng?: number | null;
+    radiusMeters?: number | null;
+    polygon?: GeoPoint[] | null;
+  };
+}
+
 interface StaffStatusPayload {
   staff?: {
     fullName?: string;
     email?: string;
-    branch?: {
-      id?: string;
-      name?: string;
-      code?: string | null;
-      location?: string | null;
-      lat?: number | null;
-      lng?: number | null;
-      geofence?: {
-        boundaryType?: "CIRCLE" | "POLYGON" | "NONE";
-        centerLat?: number | null;
-        centerLng?: number | null;
-        radiusMeters?: number | null;
-        polygon?: GeoPoint[] | null;
-      };
-    };
+    branch?: BranchGeoItem | null;
+    mainBranch?: BranchGeoItem | null;
+    visitingBranches?: BranchGeoItem[];
+    branches?: BranchGeoItem[];
   };
+  isVisitingShift?: boolean;
   today?: {
     id?: string;
     workDate?: string;
@@ -133,6 +140,7 @@ interface StaffStatusPayload {
     overtimeAtBranchMinutes?: number;
     autoPunchOutAfterMinutes?: number;
     paidAwayMinutesPerDay?: number;
+    punchBranchPolicy?: "ASSIGNED_ONLY" | "ANY_TENANT_BRANCH";
     hasStaffOverride?: boolean;
     overrideReason?: string | null;
   };
@@ -186,6 +194,7 @@ export function StaffPunchView() {
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err" | "warn"; text: string } | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [selectedMapBranchId, setSelectedMapBranchId] = useState<string | null>(null);
   const [lastPingAt, setLastPingAt] = useState<string | null>(null);
   const [liveOverrides, setLiveOverrides] = useState<{
     secondsOutsideGeofence?: number;
@@ -254,8 +263,14 @@ export function StaffPunchView() {
 
   const status = (punchRes?.data ?? null) as StaffStatusPayload | null;
   const statusError = punchRes?.error || null;
-  const branch = status?.staff?.branch ?? null;
-  const fence = branch?.geofence ?? null;
+  const shiftBranch = status?.staff?.branch ?? null;
+  const mainBranch = status?.staff?.mainBranch ?? shiftBranch;
+  const allowedBranches = useMemo<BranchGeoItem[]>(() => {
+    const list = status?.staff?.branches ?? [];
+    if (list.length > 0) return list;
+    return shiftBranch ? [shiftBranch] : [];
+  }, [status?.staff?.branches, shiftBranch]);
+
   const canPunchIn = Boolean(status?.canPunchIn);
   const canPunchOut = Boolean(status?.canPunchOut);
   const isOnBreak = Boolean(status?.isOnBreak);
@@ -265,7 +280,48 @@ export function StaffPunchView() {
   const locationTrackingEnabled = Boolean(status?.rules?.locationTrackingEnabled ?? true);
   const locationPingMs = status?.locationPingMs ?? status?.rules?.locationPingMs ?? 30_000;
 
-  // Live perimeter distance (0m inside polygon/circle) matching staff-liv / gfence-api
+  const punchToleranceMeters = status?.rules?.punchToleranceMeters ?? DEFAULT_PUNCH_TOLERANCE_METERS;
+  const maxGpsAccuracyMeters = status?.rules?.maxGpsAccuracyMeters ?? 250;
+  const effectiveToleranceMeters = Math.max(punchToleranceMeters, gps?.accuracyMeters ?? 0);
+  const isWfhToday = Boolean(status?.todayIsWfh || status?.today?.isWfh);
+
+  // Evaluate distances across all allowed branches when punching in; lock to active shift branch while on duty
+  const branchEvaluations = useMemo(() => {
+    return allowedBranches.map((b) => {
+      const geo = b.geofence ?? null;
+      const hasGeo = Boolean(geo && geo.boundaryType !== "NONE");
+      const dist =
+        gps && b.id && geo ? distanceToGeofenceMeters({ lat: gps.lat, lng: gps.lng }, geo) : null;
+      const inRange =
+        isWfhToday || !hasGeo || (dist != null && dist <= effectiveToleranceMeters);
+      return { branch: b, hasGeo, dist, inRange };
+    });
+  }, [allowedBranches, gps, isWfhToday, effectiveToleranceMeters]);
+
+  const matchedPunchBranchEval = useMemo(() => {
+    if (branchEvaluations.length === 0) return null;
+    const inRangeList = branchEvaluations.filter((item) => item.inRange && item.dist != null);
+    if (inRangeList.length > 0) {
+      return [...inRangeList].sort((a, b) => {
+        const diff = (a.dist ?? 0) - (b.dist ?? 0);
+        if (Math.abs(diff) > 1) return diff;
+        if (a.branch.accessType === "MAIN") return -1;
+        if (b.branch.accessType === "MAIN") return 1;
+        return 0;
+      })[0]!;
+    }
+    const withDist = branchEvaluations.filter((item) => item.dist != null);
+    if (withDist.length > 0) {
+      return [...withDist].sort((a, b) => (a.dist ?? 0) - (b.dist ?? 0))[0]!;
+    }
+    return branchEvaluations[0]!;
+  }, [branchEvaluations]);
+
+  const branch = isOnDuty
+    ? shiftBranch ?? matchedPunchBranchEval?.branch ?? null
+    : matchedPunchBranchEval?.branch ?? shiftBranch;
+  const fence = branch?.geofence ?? null;
+
   const fenceDistanceMeters = useMemo(() => {
     if (!gps || !fence || !branch?.id) return null;
     return distanceToGeofenceMeters({ lat: gps.lat, lng: gps.lng }, fence);
@@ -278,16 +334,21 @@ export function StaffPunchView() {
     return haversineDistance({ lat: gps.lat, lng: gps.lng }, anchor);
   }, [gps, branch]);
 
-  const punchToleranceMeters = status?.rules?.punchToleranceMeters ?? DEFAULT_PUNCH_TOLERANCE_METERS;
-  const maxGpsAccuracyMeters = status?.rules?.maxGpsAccuracyMeters ?? 250;
-  const effectiveToleranceMeters = Math.max(punchToleranceMeters, gps?.accuracyMeters ?? 0);
-  const isWfhToday = Boolean(status?.todayIsWfh || status?.today?.isWfh);
   const hasFenceGeometry = Boolean(fence && fence.boundaryType !== "NONE");
 
   const withinPunchRange =
     isWfhToday ||
     !hasFenceGeometry ||
     (fenceDistanceMeters != null && fenceDistanceMeters <= effectiveToleranceMeters);
+
+  const mapPreviewBranch = useMemo(() => {
+    if (selectedMapBranchId) {
+      const found = allowedBranches.find((b) => b.id === selectedMapBranchId);
+      if (found) return found;
+    }
+    return branch;
+  }, [selectedMapBranchId, allowedBranches, branch]);
+  const mapPreviewFence = mapPreviewBranch?.geofence ?? null;
 
   const gpsTooWeak = Boolean(
     gps && maxGpsAccuracyMeters > 0 && gps.accuracyMeters > maxGpsAccuracyMeters,
@@ -456,6 +517,7 @@ export function StaffPunchView() {
         lat: gps.lat,
         lng: gps.lng,
         accuracyMeters: gps.accuracyMeters,
+        branchId: payload.action === "punch-in" ? branch?.id : undefined,
         repunchReason: payload.repunchReason,
         verificationMethod: payload.verificationMethod ?? "GEOFENCE_TAP",
         pin: payload.pin,
@@ -602,7 +664,8 @@ export function StaffPunchView() {
             My Punch In / Punch Out
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            {user?.full_name || user?.email} · {branch?.name || defaultCompany || "Branch Unassigned"} · {today}
+            {user?.full_name || user?.email} · {mainBranch?.name || defaultCompany || "Branch Unassigned"}
+            {allowedBranches.length > 1 ? ` (+${allowedBranches.length - 1} visiting)` : ""} · {today}
           </p>
         </div>
 
@@ -618,6 +681,11 @@ export function StaffPunchView() {
           >
             {shiftStatus.replace(/_/g, " ")}
           </Badge>
+          {status?.isVisitingShift && branch?.name && (
+            <Badge variant="warning" className="text-[11px]">
+              Visiting Shift · {branch.name}
+            </Badge>
+          )}
           {punchRes?.frappeSyncEnabled === false && (
             <Badge variant="default" className="text-[11px]">
               <ShieldCheck className="h-3 w-3 mr-1" /> Staging Safe Mode
@@ -655,7 +723,7 @@ export function StaffPunchView() {
                           : withinPunchRange
                             ? "In range"
                             : "Out of range"
-                      } · ${branch.name} · ${
+                      } · ${branch.name}${branch.accessType === "VISITING" ? " (Visiting)" : ""} · ${
                         fenceDistanceMeters != null
                           ? withinPunchRange
                             ? fenceDistanceMeters === 0
@@ -951,28 +1019,68 @@ export function StaffPunchView() {
       </div>
 
       {/* Live Branch Geofence Map Preview */}
-      {branch && (branch.lat != null || (fence?.polygon?.length ?? 0) > 0) && (
+      {mapPreviewBranch && (mapPreviewBranch.lat != null || (mapPreviewFence?.polygon?.length ?? 0) > 0) && (
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <CardTitle className="text-base">Branch Geofence Map</CardTitle>
-            <div className="flex items-center gap-3 text-[11px] text-text-secondary">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-teal-600" /> Boundary
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />{" "}
-                {gps ? "You (live)" : "Waiting GPS"}
-              </span>
+          <CardHeader className="space-y-2 pb-3">
+            <div className="flex flex-row items-center justify-between gap-2">
+              <CardTitle className="text-base">
+                Branch Geofence Map{mapPreviewBranch.name ? ` · ${mapPreviewBranch.name}` : ""}
+              </CardTitle>
+              <div className="flex items-center gap-3 text-[11px] text-text-secondary">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-teal-600" /> Boundary
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />{" "}
+                  {gps ? "You (live)" : "Waiting GPS"}
+                </span>
+              </div>
             </div>
+
+            {allowedBranches.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {allowedBranches.map((ab) => {
+                  const active = (mapPreviewBranch.id ?? "") === (ab.id ?? "");
+                  const evalEntry = branchEvaluations.find((e) => e.branch.id === ab.id);
+                  return (
+                    <button
+                      key={ab.id ?? ab.name}
+                      type="button"
+                      onClick={() => setSelectedMapBranchId(ab.id ?? null)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium border transition-colors ${
+                        active
+                          ? "bg-primary text-white border-primary"
+                          : "bg-app-bg text-text-secondary border-border-light hover:border-primary/40"
+                      }`}
+                    >
+                      <span>{ab.accessType === "MAIN" ? "Main" : "Visiting"} · {ab.name}</span>
+                      {evalEntry?.dist != null && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            active
+                              ? "bg-white/20 text-white"
+                              : evalEntry.inRange
+                                ? "bg-success/15 text-success"
+                                : "bg-surface text-text-tertiary"
+                          }`}
+                        >
+                          {formatDistanceMeters(evalEntry.dist)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </CardHeader>
           <CardContent>
             <GoogleGeofenceMapPicker
               readOnly
-              lat={fence?.centerLat ?? branch.lat ?? null}
-              lng={fence?.centerLng ?? branch.lng ?? null}
-              radiusMeters={fence?.radiusMeters ?? 150}
-              boundaryType={fence?.boundaryType ?? "CIRCLE"}
-              polygon={fence?.polygon ?? []}
+              lat={mapPreviewFence?.centerLat ?? mapPreviewBranch.lat ?? null}
+              lng={mapPreviewFence?.centerLng ?? mapPreviewBranch.lng ?? null}
+              radiusMeters={mapPreviewFence?.radiusMeters ?? 150}
+              boundaryType={mapPreviewFence?.boundaryType ?? "CIRCLE"}
+              polygon={mapPreviewFence?.polygon ?? []}
               userLat={gps?.lat ?? null}
               userLng={gps?.lng ?? null}
               height={260}

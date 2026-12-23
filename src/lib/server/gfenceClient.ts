@@ -354,6 +354,7 @@ export async function gfenceUpsertStaffMember(payload: {
   email: string;
   fullName: string;
   branchId?: string | null;
+  visitingBranchIds?: string[];
   branchCode?: string;
   branchName?: string;
   role?: "STAFF" | "MANAGER" | "ADMIN";
@@ -388,6 +389,7 @@ export interface GfenceRulesPayload {
   paidAwayMinutesPerDay?: number;
   operatingStart?: string;
   operatingEnd?: string;
+  punchBranchPolicy?: "ASSIGNED_ONLY" | "ANY_TENANT_BRANCH";
 }
 
 export async function gfenceGetRules() {
@@ -417,6 +419,7 @@ export async function gfenceUpdateStaffMember(
   payload: {
     fullName?: string;
     branchId?: string | null;
+    visitingBranchIds?: string[];
     branchCode?: string;
     branchName?: string;
     role?: "STAFF" | "MANAGER" | "ADMIN";

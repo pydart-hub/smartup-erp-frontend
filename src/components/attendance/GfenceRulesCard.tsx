@@ -168,6 +168,29 @@ export function GfenceRulesCard({ onFeedback }: GfenceRulesCardProps) {
                   className="mt-1"
                 />
               </div>
+
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="text-xs font-medium text-text-secondary">
+                  Multi-Branch Punch Policy
+                </label>
+                <select
+                  value={form.punchBranchPolicy ?? "ASSIGNED_ONLY"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      punchBranchPolicy: e.target.value as "ASSIGNED_ONLY" | "ANY_TENANT_BRANCH",
+                    })
+                  }
+                  className="mt-1 w-full h-10 rounded-[10px] border border-border-input bg-surface px-3 text-xs text-text-primary"
+                >
+                  <option value="ASSIGNED_ONLY">
+                    Assigned Branches Only (Staff can punch at their Main Branch + Visiting Branches)
+                  </option>
+                  <option value="ANY_TENANT_BRANCH">
+                    Any Configured Organization Branch (Staff can punch at any SmartUp branch geofence)
+                  </option>
+                </select>
+              </div>
             </div>
 
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-xs pt-1">

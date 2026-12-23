@@ -137,7 +137,21 @@ export function GfenceLiveCheckinsCard() {
                         <p className="font-medium text-text-primary">{r.user.fullName}</p>
                         <p className="text-[11px] text-text-tertiary">{r.user.email}</p>
                       </td>
-                      <td className="py-2 pr-4 text-text-secondary">{r.branch?.name || "—"}</td>
+                      <td className="py-2 pr-4 text-text-secondary">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{r.branch?.name || "—"}</span>
+                          {r.isVisiting && (
+                            <Badge variant="warning" className="text-[10px]">
+                              Visiting
+                            </Badge>
+                          )}
+                        </div>
+                        {r.isVisiting && r.mainBranchName && (
+                          <p className="text-[10px] text-text-tertiary">
+                            Main: {r.mainBranchName}
+                          </p>
+                        )}
+                      </td>
                       <td className="py-2 pr-4">
                         <Badge
                           variant={r.status === "COMPLETED" ? "success" : "warning"}
