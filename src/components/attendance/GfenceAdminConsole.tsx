@@ -10,7 +10,6 @@ import {
   AlertTriangle,
   Save,
   LocateFixed,
-  Calendar,
 } from "lucide-react";
 import { BreadcrumbNav } from "@/components/layout/BreadcrumbNav";
 import { Badge } from "@/components/ui/Badge";
@@ -21,12 +20,13 @@ import {
   GoogleGeofenceMapPicker,
   type GeoPoint,
 } from "@/components/attendance/GoogleGeofenceMapPicker";
+import { GfenceLiveCheckinsCard } from "@/components/attendance/GfenceLiveCheckinsCard";
+import { GfenceRulesCard } from "@/components/attendance/GfenceRulesCard";
 import { GfenceStaffManager } from "@/components/attendance/GfenceStaffManager";
 import { getBrowserLocation } from "@/lib/utils/geolocation";
 import { getAllBranches } from "@/lib/api/director";
 import { getEmployees } from "@/lib/api/employees";
 import {
-  getGfenceAttendance,
   getGfenceBranches,
   getGfenceHealth,
   saveGfenceBranch,
@@ -52,7 +52,6 @@ function parsePolygonJson(raw?: string | null): GeoPoint[] {
 
 export function GfenceAdminConsole() {
   const queryClient = useQueryClient();
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [selectedErpBranch, setSelectedErpBranch] = useState("");
   const [branchCode, setBranchCode] = useState("");
   const [boundaryType, setBoundaryType] = useState<"CIRCLE" | "POLYGON">("POLYGON");
@@ -132,12 +131,6 @@ export function GfenceAdminConsole() {
     // Only sync when selected branch or remote list updates
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedErpBranch, branchesRes?.branches]);
-
-  const { data: attRes, isLoading: attLoading } = useQuery({
-    queryKey: ["gfence-attendance-admin", selectedDate],
-    queryFn: () => getGfenceAttendance({ from: selectedDate, to: selectedDate, limit: 200 }),
-    retry: false,
-  });
 
   const { data: empRes } = useQuery({
     queryKey: ["gfence-erp-employees", selectedErpBranch],
@@ -491,66 +484,11 @@ export function GfenceAdminConsole() {
         onFeedback={(msg) => setFeedback(msg)}
       />
 
-      {/* Organization-Wide Attendance Table */}
-      <Card>
-        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <CardTitle className="text-base">Organization G-Fence Check-Ins</CardTitle>
-          <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-text-secondary" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="h-9 rounded-[8px] border border-border-input bg-surface px-2.5 text-xs text-text-primary"
-            />
-          </div>
-        </CardHeader>
-        <CardContent>
-          {attLoading ? (
-            <p className="text-xs text-text-secondary">Loading G-Fence attendance…</p>
-          ) : (attRes?.records?.length ?? 0) === 0 ? (
-            <p className="text-xs text-text-tertiary">No check-ins recorded for {selectedDate}.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border-light text-left text-text-secondary">
-                    <th className="py-2 pr-4">Staff</th>
-                    <th className="py-2 pr-4">Branch</th>
-                    <th className="py-2 pr-4">Status</th>
-                    <th className="py-2 pr-4">Punch In</th>
-                    <th className="py-2 pr-4">Punch Out</th>
-                    <th className="py-2 pr-4">Worked</th>
-                    <th className="py-2">Distance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attRes!.records.map((r) => (
-                    <tr key={r.id} className="border-b border-border-light/60">
-                      <td className="py-2 pr-4">
-                        <p className="font-medium text-text-primary">{r.user.fullName}</p>
-                        <p className="text-[11px] text-text-tertiary">{r.user.email}</p>
-                      </td>
-                      <td className="py-2 pr-4 text-text-secondary">{r.branch?.name || "—"}</td>
-                      <td className="py-2 pr-4">
-                        <Badge variant={r.status === "COMPLETED" ? "success" : "warning"} className="text-[10px]">
-                          {r.status}
-                        </Badge>
-                      </td>
-                      <td className="py-2 pr-4 text-text-secondary">{r.punchInAt || "—"}</td>
-                      <td className="py-2 pr-4 text-text-secondary">{r.punchOutAt || "—"}</td>
-                      <td className="py-2 pr-4 text-text-secondary">{r.minutesWorked} min</td>
-                      <td className="py-2 text-text-secondary">
-                        {r.punchInDistanceMeters != null ? `${Math.round(r.punchInDistanceMeters)} m` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Geofence & Attendance Policy Rules */}
+      <GfenceRulesCard onFeedback={(msg) => setFeedback(msg)} />
+
+      {/* Live Organization Check-Ins Report */}
+      <GfenceLiveCheckinsCard />
     </div>
   );
 }

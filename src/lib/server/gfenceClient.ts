@@ -355,6 +355,46 @@ export async function gfenceUpsertStaffMember(payload: {
   );
 }
 
+export interface GfenceRulesPayload {
+  punchToleranceMeters?: number;
+  maxGpsAccuracyMeters?: number | null;
+  locationPingMs?: number;
+  locationTrackingEnabled?: boolean;
+  allowRepunchSameDay?: boolean;
+  manualBreaksEnabled?: boolean;
+  punchOutInsideGeofence?: boolean;
+  overtimeEnabled?: boolean;
+  autoPunchOutEnabled?: boolean;
+  overtimeAtBranchMinutes?: number;
+  autoPunchOutAfterMinutes?: number;
+  lateGraceMinutes?: number;
+  paidAwayMinutesPerDay?: number;
+  operatingStart?: string;
+  operatingEnd?: string;
+}
+
+export async function gfenceGetRules() {
+  const { workspaceSlug } = await getGfenceConfig();
+  return gfenceFetch<{
+    tenant: { id: string; slug: string; name: string };
+    rules: Record<string, unknown>;
+  }>(`/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/rules`, {
+    asAdmin: true,
+  });
+}
+
+export async function gfenceUpdateRules(payload: GfenceRulesPayload) {
+  const { workspaceSlug } = await getGfenceConfig();
+  return gfenceFetch<{
+    tenant: { id: string; slug: string; name: string };
+    rules: Record<string, unknown>;
+  }>(`/api/v1/admin/tenants/${encodeURIComponent(workspaceSlug)}/rules`, {
+    method: "PATCH",
+    body: payload,
+    asAdmin: true,
+  });
+}
+
 export async function gfenceUpdateStaffMember(
   userId: string,
   payload: {

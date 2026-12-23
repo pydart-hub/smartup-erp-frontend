@@ -23,7 +23,9 @@ export interface GfenceAttendanceRecord {
   punchOutAt: string | null;
   minutesWorked: number;
   minutesOnBreak: number;
+  secondsOnBreak?: number;
   secondsOutsideGeofence: number;
+  atBranchSeconds?: number;
   overtimeMinutes: number;
   punchInDistanceMeters: number | null;
   punchOutDistanceMeters: number | null;
@@ -31,8 +33,28 @@ export interface GfenceAttendanceRecord {
   wfhType: string | null;
   sessionCount: number;
   isOnBreak: boolean;
+  activeBreakStartedAt?: string | null;
+  openSessionPunchInAt?: string | null;
   user: { id: string; email: string; fullName: string };
   branch: { id: string; name: string | null; code: string | null } | null;
+}
+
+export interface GfenceAttendanceRules {
+  punchToleranceMeters: number;
+  maxGpsAccuracyMeters: number | null;
+  locationPingMs: number;
+  locationTrackingEnabled: boolean;
+  allowRepunchSameDay: boolean;
+  manualBreaksEnabled: boolean;
+  punchOutInsideGeofence: boolean;
+  overtimeEnabled: boolean;
+  autoPunchOutEnabled: boolean;
+  overtimeAtBranchMinutes: number;
+  autoPunchOutAfterMinutes: number;
+  lateGraceMinutes: number;
+  paidAwayMinutesPerDay: number;
+  operatingStart: string;
+  operatingEnd: string;
 }
 
 export interface GfenceHealthResponse {
@@ -130,7 +152,28 @@ export async function getGfenceAttendance(params: {
   const res = await fetch(`/api/gfence/attendance${suffix}`, { cache: "no-store" });
   return parseApiJson<{
     tenant: { id: string; slug: string; name: string };
+    paidAwayMinutesPerDay?: number;
     records: GfenceAttendanceRecord[];
+  }>(res);
+}
+
+export async function getGfenceRules() {
+  const res = await fetch("/api/gfence/rules", { cache: "no-store" });
+  return parseApiJson<{
+    tenant: { id: string; slug: string; name: string };
+    rules: GfenceAttendanceRules;
+  }>(res);
+}
+
+export async function updateGfenceRules(payload: Partial<GfenceAttendanceRules>) {
+  const res = await fetch("/api/gfence/rules", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<{
+    tenant: { id: string; slug: string; name: string };
+    rules: GfenceAttendanceRules;
   }>(res);
 }
 
