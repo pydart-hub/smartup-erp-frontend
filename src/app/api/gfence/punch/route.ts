@@ -8,7 +8,13 @@ import {
   isFrappeCheckinSyncEnabled,
 } from "@/lib/server/gfenceClient";
 
-const VALID_ACTIONS = new Set(["punch-in", "punch-out", "break-start", "break-end"]);
+const VALID_ACTIONS = new Set([
+  "punch-in",
+  "punch-out",
+  "break-start",
+  "break-end",
+  "location-ping",
+]);
 
 export async function GET(request: NextRequest) {
   const session = getErpSession(request);
@@ -54,6 +60,7 @@ export async function POST(request: NextRequest) {
     lat?: number;
     lng?: number;
     accuracyMeters?: number;
+    isLocationEnabled?: boolean;
     repunchReason?: string;
     verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
     pin?: string;
@@ -64,7 +71,8 @@ export async function POST(request: NextRequest) {
   if (!body?.action || !VALID_ACTIONS.has(body.action)) {
     return NextResponse.json({ error: "Invalid punch action" }, { status: 400 });
   }
-  if (typeof body.lat !== "number" || typeof body.lng !== "number") {
+  const isPing = body.action === "location-ping";
+  if (!isPing && (typeof body.lat !== "number" || typeof body.lng !== "number")) {
     return NextResponse.json({ error: "lat and lng are required" }, { status: 400 });
   }
 

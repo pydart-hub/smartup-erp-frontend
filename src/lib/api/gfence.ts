@@ -206,12 +206,41 @@ export async function updateGfenceStaffAssignment(payload: {
   return parseApiJson<{ staff: GfenceStaffRecord }>(res);
 }
 
+export interface LocationPingResult {
+  updated: boolean;
+  autoPunchedOut?: boolean;
+  secondsOutsideGeofence?: number;
+  withinTolerance?: boolean | null;
+  autoPunchOutInSeconds?: number | null;
+  isPostShift?: boolean;
+  isOvertime?: boolean;
+}
+
+export async function sendGfenceLocationPing(payload: {
+  lat?: number;
+  lng?: number;
+  isLocationEnabled?: boolean;
+  accuracyMeters?: number;
+}) {
+  const res = await fetch("/api/gfence/punch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "location-ping",
+      ...payload,
+    }),
+  });
+  return parseApiJson<LocationPingResult>(res);
+}
+
 export async function submitGfencePunch(payload: {
   action: "punch-in" | "punch-out" | "break-start" | "break-end";
   lat: number;
   lng: number;
   accuracyMeters?: number;
+  repunchReason?: string;
   verificationMethod?: "GEOFENCE_TAP" | "FACE" | "FACE_PHOTO" | "PIN";
+  pin?: string;
 }) {
   const res = await fetch("/api/gfence/punch", {
     method: "POST",

@@ -1,3 +1,5 @@
+import { haversineDistance } from "@/lib/utils/geofence";
+
 export interface BrowserLocationResult {
   lat: number;
   lng: number;
@@ -115,4 +117,49 @@ export async function getBrowserLocation(options?: { forceFresh?: boolean }): Pr
       throw new Error(formatGeolocationError(fallbackErr));
     }
   }
+}
+
+/**
+ * Watch browser geolocation changes throttled by time and distance, mirroring `staff-liv`.
+ * Returns an unsubscribe cleanup callback.
+ */
+export function watchBrowserLocation(
+  onUpdate: (fix: BrowserLocationResult) => void,
+  onError?: (errMessage: string, permissionDenied: boolean) => void,
+  options?: { minIntervalMs?: number; minMoveMeters?: number },
+): () => void {
+  if (
+    typeof window === "undefined" ||
+    typeof navigator === "undefined" ||
+    !navigator.geolocation ||
+    !window.isSecureContext
+  ) {
+    return () => undefined;
+  }
+
+  const minIntervalMs = options?.minIntervalMs ?? 3000;
+  const minMoveMeters = options?.minMoveMeters ?? 8;
+  let lastEmittedAt = 0;
+  let lastPoint: { lat: number; lng: number } | null = null;
+
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const fix = toResult(pos, "high-accuracy");
+      const now = Date.now();
+      const moved = lastPoint
+        ? haversineDistance(lastPoint, { lat: fix.lat, lng: fix.lng })
+        : Number.POSITIVE_INFINITY;
+      if (now - lastEmittedAt >= minIntervalMs || moved >= minMoveMeters) {
+        lastEmittedAt = now;
+        lastPoint = { lat: fix.lat, lng: fix.lng };
+        onUpdate(fix);
+      }
+    },
+    (err) => {
+      onError?.(formatGeolocationError(err), err.code === 1);
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
+  );
+
+  return () => navigator.geolocation.clearWatch(watchId);
 }
