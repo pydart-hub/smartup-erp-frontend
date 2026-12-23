@@ -191,6 +191,7 @@ export function GoogleGeofenceMapPicker({
   const polylineRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Polyline"]> | null>(null);
   const polygonRef = useRef<InstanceType<GoogleMapsNamespace["maps"]["Polygon"]> | null>(null);
   const polygonMarkersRef = useRef<MarkerInstance[]>([]);
+  const didFitReadOnlyRef = useRef<string | null>(null);
 
   const [mapsReady, setMapsReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -513,26 +514,30 @@ export function GoogleGeofenceMapPicker({
       userMarkerRef.current.setMap(null);
     }
 
-    // Fit bounds cleanly in readOnly preview mode or when loading a branch
+    // Fit bounds cleanly in readOnly preview mode once per branch shape (avoid fighting user zoom/pan on GPS ticks)
+    const shapeKey = `${boundaryType}:${lat ?? ""}:${lng ?? ""}:${radiusMeters}:${polygon.length}`;
     if (readOnly && (centerPos || polygon.length > 0 || hasUserPos)) {
-      const bounds = new gm.LatLngBounds();
-      let count = 0;
-      if (centerPos) {
-        bounds.extend(centerPos);
-        count++;
-      }
-      polygon.forEach((p) => {
-        bounds.extend(p);
-        count++;
-      });
-      if (hasUserPos) {
-        bounds.extend({ lat: userLat!, lng: userLng! });
-        count++;
-      }
-      if (count > 1) {
-        map.fitBounds(bounds, 48);
-      } else if (centerPos) {
-        map.setCenter(centerPos);
+      if (didFitReadOnlyRef.current !== shapeKey) {
+        const bounds = new gm.LatLngBounds();
+        let count = 0;
+        if (centerPos) {
+          bounds.extend(centerPos);
+          count++;
+        }
+        polygon.forEach((p) => {
+          bounds.extend(p);
+          count++;
+        });
+        if (hasUserPos) {
+          bounds.extend({ lat: userLat!, lng: userLng! });
+          count++;
+        }
+        if (count > 1) {
+          map.fitBounds(bounds, 48);
+        } else if (centerPos) {
+          map.setCenter(centerPos);
+        }
+        didFitReadOnlyRef.current = shapeKey;
       }
     } else if (!readOnly && centerPos && boundaryType !== "POLYGON") {
       map.setCenter(centerPos);
