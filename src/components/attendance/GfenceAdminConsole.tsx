@@ -646,7 +646,11 @@ export function GfenceAdminConsole() {
       />
 
       {/* Geofence & Attendance Policy Rules */}
-      <GfenceRulesCard onFeedback={(msg) => setFeedback(msg)} />
+      <GfenceRulesCard
+        branches={branchesRes?.branches ?? []}
+        erpBranchNames={filteredErpBranches.map((b) => b.name)}
+        onFeedback={(msg) => setFeedback(msg)}
+      />
 
       {/* Leave & WFH Approvals Queue */}
       <GfenceRequestsApprovalCard onFeedback={(msg) => setFeedback(msg)} />

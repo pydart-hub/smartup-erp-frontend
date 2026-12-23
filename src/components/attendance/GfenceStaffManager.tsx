@@ -70,6 +70,15 @@ export function GfenceStaffManager({
   const [searchQuery, setSearchQuery] = useState("");
   const [editingVisitingUserId, setEditingVisitingUserId] = useState<string | null>(null);
   const [editingVisitingIds, setEditingVisitingIds] = useState<string[]>([]);
+  const addFormRef = useRef<HTMLDivElement>(null);
+
+  const unconfiguredErpBranches = useMemo(() => {
+    const configuredLower = new Set(branches.map((b) => b.name.trim().toLowerCase()));
+    return erpBranchNames.filter((name) => {
+      const n = name.trim();
+      return n && n !== "Smart Up" && !configuredLower.has(n.toLowerCase());
+    });
+  }, [branches, erpBranchNames]);
 
   const {
     data: staffRes,
@@ -371,6 +380,7 @@ export function GfenceStaffManager({
   return (
     <div className="space-y-6">
       {/* Full-Width Compact Add / Assign Staff Card */}
+      <div ref={addFormRef}>
       <Card>
         <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2 py-3.5">
           <CardTitle className="text-base flex items-center gap-2">
@@ -514,7 +524,8 @@ export function GfenceStaffManager({
               </div>
             </div>
 
-            {branches.filter((b) => b.id !== assignBranchId).length > 0 && (
+            {(branches.filter((b) => b.id !== assignBranchId).length > 0 ||
+              unconfiguredErpBranches.length > 0) && (
               <div>
                 <label className="text-xs font-medium text-text-secondary block mb-1.5">
                   Visiting Branches (Optional — staff can also punch at checked branches)
@@ -547,6 +558,16 @@ export function GfenceStaffManager({
                         </label>
                       );
                     })}
+
+                  {unconfiguredErpBranches.map((name) => (
+                    <span
+                      key={name}
+                      title="Save this branch's geofence coordinates above first before selecting as visiting branch"
+                      className="inline-flex items-center gap-1 rounded-[8px] border border-dashed border-border-light bg-app-bg/50 px-2.5 py-1.5 text-[11px] text-text-tertiary cursor-not-allowed"
+                    >
+                      {name} · Save geofence first
+                    </span>
+                  ))}
                 </div>
               </div>
             )}
@@ -567,6 +588,7 @@ export function GfenceStaffManager({
           </CardContent>
         )}
       </Card>
+      </div>
 
       {/* Full-Width Branch-Wise Staff Directory */}
       <Card>
@@ -811,7 +833,7 @@ export function GfenceStaffManager({
                                   ? "Close"
                                   : visitingList.length > 0
                                     ? "Edit"
-                                    : "+ Visiting"}
+                                    : "Select Visiting Branches"}
                               </button>
                             </div>
                           </td>
@@ -906,6 +928,16 @@ export function GfenceStaffManager({
                                           </label>
                                         );
                                       })}
+
+                                    {unconfiguredErpBranches.map((name) => (
+                                      <span
+                                        key={name}
+                                        title="Save this branch's geofence coordinates above first before selecting as visiting branch"
+                                        className="inline-flex items-center gap-1 rounded-[8px] border border-dashed border-border-light bg-surface/60 px-2.5 py-1 text-[11px] text-text-tertiary cursor-not-allowed"
+                                      >
+                                        {name} · Save geofence first
+                                      </span>
+                                    ))}
                                   </div>
                                 </div>
 
@@ -1016,7 +1048,12 @@ export function GfenceStaffManager({
                                   if (currentTab.gfenceBranch) {
                                     setAssignBranchId(currentTab.gfenceBranch.id);
                                   }
+                                  setVisitingBranchIds([]);
                                   setShowAddForm(true);
+                                  addFormRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "start",
+                                  });
                                 }}
                               >
                                 Prefill Form
