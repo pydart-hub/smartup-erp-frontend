@@ -562,21 +562,7 @@ export function Sidebar({ navItems = BRANCH_MANAGER_NAV }: SidebarProps) {
           })}
         </nav>
 
-        {/* White-label Footer Attribution */}
-        <div className="border-t border-border-light px-3 py-2.5 text-center">
-          {!sidebarCollapsed ? (
-            <p className="text-[11px] font-medium text-text-tertiary">
-              Powered by <span className="font-semibold text-primary">Stibe Labs</span>
-            </p>
-          ) : (
-            <span
-              title="Powered by Stibe Labs"
-              className="text-[10px] font-semibold text-primary tracking-tight"
-            >
-              SL
-            </span>
-          )}
-        </div>
+        {/* Bottom toggle removed */}
       </aside>
     </>
   );
