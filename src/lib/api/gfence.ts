@@ -271,6 +271,8 @@ export async function updateGfenceStaffAssignment(payload: {
   visitingBranchIds?: string[];
   role?: "STAFF" | "MANAGER" | "ADMIN";
   isActive?: boolean;
+  password?: string;
+  pin?: string;
 }) {
   const res = await fetch("/api/gfence/staff", {
     method: "PATCH",

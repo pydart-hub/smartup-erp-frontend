@@ -70,6 +70,9 @@ export function GfenceStaffManager({
   const [searchQuery, setSearchQuery] = useState("");
   const [editingVisitingUserId, setEditingVisitingUserId] = useState<string | null>(null);
   const [editingVisitingIds, setEditingVisitingIds] = useState<string[]>([]);
+  const [editingCredsUserId, setEditingCredsUserId] = useState<string | null>(null);
+  const [credsPassword, setCredsPassword] = useState("");
+  const [credsPin, setCredsPin] = useState("");
   const addFormRef = useRef<HTMLDivElement>(null);
 
   const unconfiguredErpBranches = useMemo(() => {
@@ -315,13 +318,26 @@ export function GfenceStaffManager({
       visitingBranchIds?: string[];
       role?: "STAFF" | "MANAGER" | "ADMIN";
       isActive?: boolean;
-    }) => updateGfenceStaffAssignment(payload),
+      password?: string;
+      pin?: string;
+    }) => {
+      if (payload.password && payload.password.length < 6) {
+        throw new Error("App password must be at least 6 characters.");
+      }
+      if (payload.pin && !/^\d{6}$/.test(payload.pin)) {
+        throw new Error("PIN must be exactly 6 digits.");
+      }
+      return updateGfenceStaffAssignment(payload);
+    },
     onSuccess: (res) => {
       onFeedback({
         kind: "ok",
         text: `Updated ${res.staff.fullName} (${res.staff.branch?.name || "Unassigned"}).`,
       });
       setEditingVisitingUserId(null);
+      setEditingCredsUserId(null);
+      setCredsPassword("");
+      setCredsPin("");
       queryClient.invalidateQueries({ queryKey: ["gfence-staff-directory"] });
     },
     onError: (err) => onFeedback({ kind: "err", text: (err as Error).message }),
@@ -766,6 +782,7 @@ export function GfenceStaffManager({
                         ),
                     );
                     const isEditingVisiting = editingVisitingUserId === s.id;
+                    const isEditingCreds = editingCredsUserId === s.id;
                     const visitingList = s.visitingBranches ?? [];
                     const currentVisitingIds =
                       s.visitingBranchIds ?? visitingList.map((vb) => vb.id);
@@ -856,16 +873,33 @@ export function GfenceStaffManager({
                             </select>
                           </td>
                           <td className="py-2.5 pr-4">
-                            {s.verification.enrolled ? (
-                              <Badge variant="success" className="text-[10px]">
-                                <ShieldCheck className="h-3 w-3 mr-1" />
-                                {s.verification.enrolledMethod || "Enrolled"}
-                              </Badge>
-                            ) : (
-                              <Badge variant="default" className="text-[10px]">
-                                Geofence Tap
-                              </Badge>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {s.verification.enrolled ? (
+                                <Badge variant="success" className="text-[10px]">
+                                  <ShieldCheck className="h-3 w-3 mr-1" />
+                                  {s.verification.enrolledMethod || "Enrolled"}
+                                </Badge>
+                              ) : (
+                                <Badge variant="default" className="text-[10px]">
+                                  Geofence Tap
+                                </Badge>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditingCreds) {
+                                    setEditingCredsUserId(null);
+                                  } else {
+                                    setEditingCredsUserId(s.id);
+                                    setCredsPassword("");
+                                    setCredsPin("");
+                                  }
+                                }}
+                                className="inline-flex items-center rounded-[6px] border border-border-light bg-app-bg px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/40"
+                              >
+                                {isEditingCreds ? "Close" : "Set Login / PIN"}
+                              </button>
+                            </div>
                           </td>
                           <td className="py-2.5">
                             <button
@@ -964,6 +998,67 @@ export function GfenceStaffManager({
                                     }
                                   >
                                     Save Visiting Branches
+                                  </Button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+
+                        {isEditingCreds && (
+                          <tr className="border-b border-border-light bg-app-bg/70">
+                            <td colSpan={7} className="p-3">
+                              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                                <div className="grid gap-2.5 sm:grid-cols-2 flex-1 max-w-xl">
+                                  <div>
+                                    <label className="text-[11px] font-medium text-text-secondary block mb-1">
+                                      Mobile App Password for {s.fullName} (Min 6 chars)
+                                    </label>
+                                    <Input
+                                      type="text"
+                                      value={credsPassword}
+                                      onChange={(e) => setCredsPassword(e.target.value)}
+                                      placeholder="e.g. SmartUp@2026"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[11px] font-medium text-text-secondary block mb-1">
+                                      6-Digit Punch PIN (Optional)
+                                    </label>
+                                    <Input
+                                      type="text"
+                                      maxLength={6}
+                                      value={credsPin}
+                                      onChange={(e) => setCredsPin(e.target.value)}
+                                      placeholder="e.g. 123456"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditingCredsUserId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={
+                                      updateAssignmentMut.isPending ||
+                                      (!credsPassword.trim() && !credsPin.trim())
+                                    }
+                                    onClick={() =>
+                                      updateAssignmentMut.mutate({
+                                        userId: s.id,
+                                        password: credsPassword.trim() || undefined,
+                                        pin: credsPin.trim() || undefined,
+                                      })
+                                    }
+                                  >
+                                    Save Login / PIN
                                   </Button>
                                 </div>
                               </div>

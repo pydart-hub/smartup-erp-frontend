@@ -101,6 +101,8 @@ export async function PATCH(request: NextRequest) {
     branchName?: string;
     role?: "STAFF" | "MANAGER" | "ADMIN";
     isActive?: boolean;
+    password?: string;
+    pin?: string;
   } | null;
 
   if (!body?.userId) {
@@ -115,6 +117,12 @@ export async function PATCH(request: NextRequest) {
   if (typeof body.branchName === "string") updatePayload.branchName = body.branchName;
   if (body.role) updatePayload.role = body.role;
   if (typeof body.isActive === "boolean") updatePayload.isActive = body.isActive;
+  if (typeof body.password === "string" && body.password.trim()) {
+    updatePayload.password = body.password.trim();
+  }
+  if (typeof body.pin === "string" && body.pin.trim()) {
+    updatePayload.pin = body.pin.trim();
+  }
 
   try {
     const data = await gfenceUpdateStaffMember(body.userId, updatePayload);

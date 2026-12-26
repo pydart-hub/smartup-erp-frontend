@@ -425,6 +425,8 @@ export async function gfenceUpdateStaffMember(
     branchName?: string;
     role?: "STAFF" | "MANAGER" | "ADMIN";
     isActive?: boolean;
+    password?: string;
+    pin?: string;
   },
 ) {
   const { workspaceSlug } = await getGfenceConfig();
