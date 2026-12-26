@@ -288,6 +288,61 @@ export function GfenceRulesCard({
                 />
               </div>
 
+              <div>
+                <label className="text-xs font-medium text-text-secondary">
+                  Location Ping Interval (sec)
+                </label>
+                <Input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={Math.round((form.locationPingMs || 30_000) / 1000)}
+                  onChange={(e) => {
+                    const sec = Math.min(300, Math.max(5, Number(e.target.value) || 30));
+                    setForm({ ...form, locationPingMs: sec * 1000 });
+                  }}
+                  className="mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-text-secondary">
+                  Overtime Grace Window (min)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={240}
+                  value={form.overtimeAtBranchMinutes}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      overtimeAtBranchMinutes: Math.min(240, Math.max(0, Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-text-secondary">
+                  Auto Punch-Out Delay (min)
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={240}
+                  value={form.autoPunchOutAfterMinutes}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      autoPunchOutAfterMinutes: Math.min(240, Math.max(1, Number(e.target.value) || 5)),
+                    })
+                  }
+                  className="mt-1"
+                />
+              </div>
+
               <div className="sm:col-span-2 lg:col-span-3">
                 <label className="text-xs font-medium text-text-secondary">
                   Multi-Branch Punch Policy

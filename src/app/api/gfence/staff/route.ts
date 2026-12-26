@@ -18,11 +18,13 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
+  const rawLimit = sp.get("limit");
+  const parsedLimit = rawLimit ? Number(rawLimit) : NaN;
   try {
     const data = await gfenceListStaff({
       branchId: sp.get("branchId") || undefined,
       search: sp.get("search") || undefined,
-      limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
+      limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined,
     });
     return NextResponse.json({ data });
   } catch (err) {
@@ -105,9 +107,17 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "userId is required" }, { status: 400 });
   }
 
-  const { userId, ...rest } = body;
+  const updatePayload: Parameters<typeof gfenceUpdateStaffMember>[1] = {};
+  if (typeof body.fullName === "string") updatePayload.fullName = body.fullName;
+  if (body.branchId !== undefined) updatePayload.branchId = body.branchId;
+  if (Array.isArray(body.visitingBranchIds)) updatePayload.visitingBranchIds = body.visitingBranchIds;
+  if (typeof body.branchCode === "string") updatePayload.branchCode = body.branchCode;
+  if (typeof body.branchName === "string") updatePayload.branchName = body.branchName;
+  if (body.role) updatePayload.role = body.role;
+  if (typeof body.isActive === "boolean") updatePayload.isActive = body.isActive;
+
   try {
-    const data = await gfenceUpdateStaffMember(userId, rest);
+    const data = await gfenceUpdateStaffMember(body.userId, updatePayload);
     return NextResponse.json({ data });
   } catch (err) {
     if (err instanceof GfenceClientError) {

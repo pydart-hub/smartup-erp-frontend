@@ -79,6 +79,19 @@ async function parseApiJson<T>(res: Response): Promise<T> {
   return (json?.data ?? json) as T;
 }
 
+export function getGfenceLocalDate(timeZone = "Asia/Kolkata"): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().split("T")[0];
+  }
+}
+
 export async function getGfenceHealth(): Promise<GfenceHealthResponse> {
   const res = await fetch("/api/gfence/health", { cache: "no-store" });
   return (await res.json()) as GfenceHealthResponse;
@@ -182,11 +195,15 @@ export async function updateGfenceRules(payload: Partial<GfenceAttendanceRules>)
 
 export async function getGfencePunchStatus() {
   const res = await fetch("/api/gfence/punch", { cache: "no-store" });
-  return (await res.json()) as {
+  const json = (await res.json().catch(() => null)) as {
     data?: Record<string, unknown>;
     frappeSyncEnabled?: boolean;
     error?: string;
-  };
+  } | null;
+  if (!res.ok && !json?.error) {
+    return { error: `Failed to fetch punch status (${res.status})` };
+  }
+  return json ?? { error: "Invalid server response" };
 }
 
 export interface GfenceVisitingBranchRef {

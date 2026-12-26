@@ -1,14 +1,14 @@
 import { O2O_RATE_FIELD_CANDIDATES, extractO2ORateFromRecord } from "@/lib/utils/o2oRateField";
 import { parseO2OHourlyRate, resolveO2OHourlyRate } from "@/lib/utils/o2oFeeRates";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const API_KEY = process.env.FRAPPE_API_KEY;
-const API_SECRET = process.env.FRAPPE_API_SECRET;
+function getFrappeUrl() {
+  return process.env.NEXT_PUBLIC_FRAPPE_URL;
+}
 
 function authHeaders() {
   return {
     "Content-Type": "application/json",
-    Authorization: `token ${API_KEY}:${API_SECRET}`,
+    Authorization: `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`,
   };
 }
 
@@ -33,7 +33,7 @@ async function setDocRate(
   rate: number,
 ): Promise<{ field: string; verifiedRate: number | null }> {
   for (const field of O2O_RATE_FIELD_CANDIDATES) {
-    const res = await fetchRetry(`${FRAPPE_URL}/api/method/frappe.client.set_value`, {
+    const res = await fetchRetry(`${getFrappeUrl()}/api/method/frappe.client.set_value`, {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -65,7 +65,7 @@ async function getDocRate(
 ): Promise<number | null> {
   const fields = encodeURIComponent(JSON.stringify([...O2O_RATE_FIELD_CANDIDATES]));
   const res = await fetchRetry(
-    `${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}?fields=${fields}`,
+    `${getFrappeUrl()}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}?fields=${fields}`,
     { headers: authHeaders(), cache: "no-store" },
   );
   if (res.ok) {
@@ -78,7 +78,7 @@ async function getDocRate(
 
   for (const field of O2O_RATE_FIELD_CANDIDATES) {
     const singleRes = await fetchRetry(
-      `${FRAPPE_URL}/api/method/frappe.client.get_value?doctype=${encodeURIComponent(doctype)}&name=${encodeURIComponent(name)}&fieldname=${encodeURIComponent(field)}`,
+      `${getFrappeUrl()}/api/method/frappe.client.get_value?doctype=${encodeURIComponent(doctype)}&name=${encodeURIComponent(name)}&fieldname=${encodeURIComponent(field)}`,
       { headers: authHeaders(), cache: "no-store" },
     );
     if (!singleRes.ok) continue;
@@ -112,7 +112,7 @@ async function getProgramEnrollmentRate(params: {
       ]),
     );
     const linkedRes = await fetchRetry(
-      `${FRAPPE_URL}/api/resource/Program Enrollment?filters=${linkedFilters}&fields=${fields}&order_by=enrollment_date desc, creation desc&limit_page_length=1`,
+      `${getFrappeUrl()}/api/resource/Program Enrollment?filters=${linkedFilters}&fields=${fields}&order_by=enrollment_date desc, creation desc&limit_page_length=1`,
       { headers: authHeaders(), cache: "no-store" },
     );
     if (linkedRes.ok) {
@@ -132,7 +132,7 @@ async function getProgramEnrollmentRate(params: {
 
   const filters = encodeURIComponent(JSON.stringify([["student", "=", params.studentId], ["docstatus", "!=", 2]]));
   const res = await fetchRetry(
-    `${FRAPPE_URL}/api/resource/Program Enrollment?filters=${filters}&fields=${fields}&order_by=enrollment_date desc, creation desc&limit_page_length=1`,
+    `${getFrappeUrl()}/api/resource/Program Enrollment?filters=${filters}&fields=${fields}&order_by=enrollment_date desc, creation desc&limit_page_length=1`,
     { headers: authHeaders(), cache: "no-store" },
   );
   if (!res.ok) {

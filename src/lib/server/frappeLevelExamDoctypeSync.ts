@@ -255,6 +255,31 @@ function titleForLevelExam(levelCode: string, subjectName: string) {
   return buildDiagnosisExamTitle(levelCode, subjectName);
 }
 
+function mapJsonBankQuestion(question: JsonBankQuestion, index: number): ExamQuestionRow | null {
+  const options = Array.isArray(question.options) ? question.options : [];
+  const correctOptionKey = String(question.correct_option_key || "").trim();
+  const usableOptions = options.filter((option) => option?.option_key && option?.option_text);
+  if (!question.id || !question.question_text || usableOptions.length < 2 || !correctOptionKey) {
+    return null;
+  }
+
+  return {
+    id: String(question.id),
+    source_level: normalizeLevelCode(question.source_level || ""),
+    stem: String(question.question_text),
+    explanation: "",
+    difficulty: "medium",
+    marks: 1,
+    display_order: index + 1,
+    options: usableOptions.map((option) => ({
+      id: String(option.id || `${question.id}-${option.option_key}`),
+      option_key: String(option.option_key),
+      option_text: String(option.option_text),
+      is_correct: String(option.option_key) === correctOptionKey,
+    })),
+  };
+}
+
 async function loadDocsJsonExamRecords() {
   if (docsJsonExamCache) return docsJsonExamCache;
 

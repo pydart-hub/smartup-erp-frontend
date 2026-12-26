@@ -79,11 +79,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Request kind (leave | wfh) is required" }, { status: 400 });
   }
 
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (body.kind === "leave" && (!body.leaveDate || !dateRe.test(body.leaveDate))) {
+    return NextResponse.json({ error: "Valid leaveDate (YYYY-MM-DD) is required" }, { status: 400 });
+  }
+  if (body.kind === "wfh" && (!body.wfhDate || !dateRe.test(body.wfhDate))) {
+    return NextResponse.json({ error: "Valid wfhDate (YYYY-MM-DD) is required" }, { status: 400 });
+  }
+
   try {
+    const branchName =
+      session.defaultCompany && session.defaultCompany !== "Smart Up"
+        ? session.defaultCompany
+        : undefined;
     const exchanged = await gfenceExchangeStaffSession({
       email: session.email,
       fullName: session.fullName,
-      branchName: session.defaultCompany || undefined,
+      branchName,
     });
 
     if (body.kind === "leave") {

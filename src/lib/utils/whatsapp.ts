@@ -12,11 +12,16 @@
 // Config
 // ---------------------------------------------------------------------------
 
-const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
-const ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN || "";
-const WABA_ID = process.env.WHATSAPP_BUSINESS_ID || "";
 const API_VERSION = "v21.0";
 const BASE_URL = `https://graph.facebook.com/${API_VERSION}`;
+
+function getWhatsAppEnv() {
+  return {
+    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || "",
+    accessToken: process.env.WHATSAPP_ACCESS_TOKEN || "",
+    wabaId: process.env.WHATSAPP_BUSINESS_ID || "",
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -70,12 +75,14 @@ export interface SendDocumentOptions {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function assertConfigured(): void {
-  if (!PHONE_NUMBER_ID || !ACCESS_TOKEN) {
+function assertConfigured() {
+  const env = getWhatsAppEnv();
+  if (!env.phoneNumberId || !env.accessToken) {
     throw new Error(
       "WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN env vars are required",
     );
   }
+  return env;
 }
 
 /** Normalise an Indian mobile to E.164 (91XXXXXXXXXX). */
@@ -113,7 +120,7 @@ export function normalisePhone(raw: string): string {
 export async function sendTemplate(
   opts: SendTemplateOptions,
 ): Promise<WhatsAppSendResult> {
-  assertConfigured();
+  const { phoneNumberId, accessToken } = assertConfigured();
 
   const payload = {
     messaging_product: "whatsapp",
@@ -126,10 +133,10 @@ export async function sendTemplate(
     },
   };
 
-  const res = await fetch(`${BASE_URL}/${PHONE_NUMBER_ID}/messages`, {
+  const res = await fetch(`${BASE_URL}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${ACCESS_TOKEN}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
@@ -162,7 +169,7 @@ export async function sendTemplate(
 export async function sendDocument(
   opts: SendDocumentOptions,
 ): Promise<WhatsAppSendResult> {
-  assertConfigured();
+  const { phoneNumberId, accessToken } = assertConfigured();
 
   const payload = {
     messaging_product: "whatsapp",
@@ -175,10 +182,10 @@ export async function sendDocument(
     },
   };
 
-  const res = await fetch(`${BASE_URL}/${PHONE_NUMBER_ID}/messages`, {
+  const res = await fetch(`${BASE_URL}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${ACCESS_TOKEN}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
@@ -217,14 +224,15 @@ export interface TemplateInfo {
  * Useful for verifying template approval status.
  */
 export async function listTemplates(): Promise<TemplateInfo[]> {
-  if (!WABA_ID || !ACCESS_TOKEN) {
+  const { wabaId, accessToken } = getWhatsAppEnv();
+  if (!wabaId || !accessToken) {
     throw new Error("WHATSAPP_BUSINESS_ID and WHATSAPP_ACCESS_TOKEN required");
   }
 
   const res = await fetch(
-    `${BASE_URL}/${WABA_ID}/message_templates?limit=100`,
+    `${BASE_URL}/${wabaId}/message_templates?limit=100`,
     {
-      headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
     },
   );
 
@@ -244,7 +252,7 @@ export async function uploadMedia(
   filename: string,
   mimeType: string = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ): Promise<string> {
-  assertConfigured();
+  const { phoneNumberId, accessToken } = assertConfigured();
 
   const blob = new Blob([new Uint8Array(buffer)], { type: mimeType });
   const formData = new FormData();
@@ -252,10 +260,10 @@ export async function uploadMedia(
   formData.append("messaging_product", "whatsapp");
   formData.append("type", mimeType);
 
-  const res = await fetch(`${BASE_URL}/${PHONE_NUMBER_ID}/media`, {
+  const res = await fetch(`${BASE_URL}/${phoneNumberId}/media`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${ACCESS_TOKEN}`,
+      Authorization: `Bearer ${accessToken}`,
     },
     body: formData,
   });

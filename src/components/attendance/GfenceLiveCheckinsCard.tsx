@@ -6,7 +6,7 @@ import { Calendar, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { getGfenceAttendance, type GfenceAttendanceRecord } from "@/lib/api/gfence";
+import { getGfenceAttendance, getGfenceLocalDate, type GfenceAttendanceRecord } from "@/lib/api/gfence";
 import {
   applyPaidAwayToWorkedSeconds,
   computeLiveBreakSeconds,
@@ -30,12 +30,13 @@ function isRecordOpen(r: GfenceAttendanceRecord): boolean {
 }
 
 export function GfenceLiveCheckinsCard() {
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [todayIst] = useState(() => getGfenceLocalDate());
+  const [selectedDate, setSelectedDate] = useState(() => getGfenceLocalDate());
 
   const { data: attRes, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["gfence-attendance-admin", selectedDate],
     queryFn: () => getGfenceAttendance({ from: selectedDate, to: selectedDate, limit: 200 }),
-    refetchInterval: 15_000,
+    refetchInterval: selectedDate === todayIst ? 15_000 : false,
     retry: false,
   });
 

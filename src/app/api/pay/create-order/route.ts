@@ -4,10 +4,6 @@ import { createRazorpayInstance, getRazorpayKeys, getSalesOrderCompany } from "@
 import { createCofeeOrder } from "@/lib/utils/cofee";
 import { getPublicAppUrl } from "@/lib/utils/constants";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
-
 /**
  * POST /api/pay/create-order
  *
@@ -19,6 +15,9 @@ const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
  */
 export async function POST(request: NextRequest) {
   try {
+    const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
+    const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
+    const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
     const body = await request.json();
     const { token, amount, invoice_id, student_name, customer } = body;
     let gateway = body.gateway;

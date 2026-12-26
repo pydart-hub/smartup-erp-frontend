@@ -1,14 +1,11 @@
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
-
 function getAuthHeader() {
-  return `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
+  return `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`;
 }
 
 function getBaseUrl() {
-  if (!FRAPPE_URL) throw new Error("NEXT_PUBLIC_FRAPPE_URL is not configured");
-  return FRAPPE_URL;
+  const url = process.env.NEXT_PUBLIC_FRAPPE_URL;
+  if (!url) throw new Error("NEXT_PUBLIC_FRAPPE_URL is not configured");
+  return url;
 }
 
 async function parseResponse(res: Response) {

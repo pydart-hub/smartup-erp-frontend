@@ -11,10 +11,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const API_KEY = process.env.FRAPPE_API_KEY;
-const API_SECRET = process.env.FRAPPE_API_SECRET;
-const TOKEN_SECRET = process.env.INVOICE_TOKEN_SECRET || "";
+function getPdfEnv() {
+  return {
+    FRAPPE_URL: process.env.NEXT_PUBLIC_FRAPPE_URL,
+    API_KEY: process.env.FRAPPE_API_KEY,
+    API_SECRET: process.env.FRAPPE_API_SECRET,
+    TOKEN_SECRET: process.env.INVOICE_TOKEN_SECRET || "",
+  };
+}
 
 /** Verify the HMAC token for a given invoice ID. */
 function verifyPdfToken(
@@ -22,6 +26,7 @@ function verifyPdfToken(
   token: string,
   exp: string,
 ): boolean {
+  const { TOKEN_SECRET } = getPdfEnv();
   if (!TOKEN_SECRET || !token || !exp) return false;
 
   const expNum = parseInt(exp, 10);
@@ -32,17 +37,16 @@ function verifyPdfToken(
     .update(`${invoiceId}:${exp}`)
     .digest("hex");
 
-  // timingSafeEqual requires same-length buffers
-  if (token.length !== expected.length) return false;
+  const expectedBuf = Buffer.from(expected, "utf-8");
+  const tokenBuf = Buffer.from(token, "utf-8");
+  if (tokenBuf.length !== expectedBuf.length) return false;
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expected, "utf-8"),
-    Buffer.from(token, "utf-8"),
-  );
+  return crypto.timingSafeEqual(expectedBuf, tokenBuf);
 }
 
 /** Generate a signed PDF URL for an invoice or payment entry (1-hour expiry). */
 export function generatePdfUrl(docId: string, doctype: "Sales Invoice" | "Payment Entry" = "Sales Invoice"): string {
+  const { TOKEN_SECRET } = getPdfEnv();
   let baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://smartuplearning.net";
   // Meta Cloud API servers cannot fetch PDFs from localhost/127.0.0.1 or non-https domains
   if (!baseUrl.startsWith("https://") || baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1")) {
@@ -62,6 +66,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const { FRAPPE_URL, API_KEY, API_SECRET } = getPdfEnv();
   const { id: docId } = await params;
   const { searchParams } = request.nextUrl;
   const token = searchParams.get("token") || "";

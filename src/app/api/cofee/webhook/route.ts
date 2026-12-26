@@ -4,9 +4,20 @@ import { getInvoiceCompany } from "@/lib/utils/razorpay";
 import { resolveAccountPaidTo } from "@/lib/utils/accountMapping";
 import { dispatchPaymentReceipt } from "@/lib/services/receiptService";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+function getFrappeEnv() {
+  return {
+    FRAPPE_URL: process.env.NEXT_PUBLIC_FRAPPE_URL,
+    FRAPPE_API_KEY: process.env.FRAPPE_API_KEY,
+    FRAPPE_API_SECRET: process.env.FRAPPE_API_SECRET,
+  };
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 /**
  * POST /api/cofee/webhook
@@ -15,16 +26,23 @@ const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
  */
 export async function POST(request: NextRequest) {
   try {
+    const { FRAPPE_URL } = getFrappeEnv();
     const rawBody = await request.text();
     const signature = request.headers.get("x-cofee-signature") || request.headers.get("x-webhook-signature");
     const secret = process.env.COFEE_WEBHOOK_SECRET;
 
-    if (secret && signature) {
-      const expectedSignature = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
-      if (expectedSignature !== signature) {
-        console.error("[cofee/webhook] Signature mismatch");
-        return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
-      }
+    if (!secret) {
+      console.error("[cofee/webhook] COFEE_WEBHOOK_SECRET is not configured");
+      return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
+    }
+    if (!signature) {
+      console.error("[cofee/webhook] Missing webhook signature");
+      return NextResponse.json({ error: "Missing webhook signature" }, { status: 400 });
+    }
+    const expectedSignature = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+    if (!timingSafeHexEqual(expectedSignature, signature)) {
+      console.error("[cofee/webhook] Signature mismatch");
+      return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
     }
     
     // CoFee payload
@@ -55,6 +73,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, message: `Order not paid yet. Status: ${status}` });
     }
 
+    const { FRAPPE_API_KEY, FRAPPE_API_SECRET } = getFrappeEnv();
     const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
     const company = await getInvoiceCompany(invoiceId, FRAPPE_URL!, adminAuth);
 
@@ -91,6 +110,7 @@ interface ReconcileInput {
 }
 
 async function reconcileCoFeePayment(input: ReconcileInput) {
+  const { FRAPPE_URL, FRAPPE_API_KEY, FRAPPE_API_SECRET } = getFrappeEnv();
   const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
   const headers = {
     Authorization: adminAuth,

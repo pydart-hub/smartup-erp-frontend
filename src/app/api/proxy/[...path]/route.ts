@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSalesUserBranches } from "@/lib/utils/constants";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
+function getFrappeUrl(): string {
+  return process.env.NEXT_PUBLIC_FRAPPE_URL || "https://smartup.m.frappe.cloud";
+}
 
 // Doctypes that must be scoped by company/branch for Branch Managers.
 // Maps doctype path segment → the field name used for company filtering.
@@ -45,6 +47,7 @@ const COMPANY_SCOPED_DOCTYPES: Record<string, string> = {
 
 async function proxyRequest(request: NextRequest, method: string) {
   try {
+    const FRAPPE_URL = getFrappeUrl();
     // Extract the Frappe path from the URL
     const url = new URL(request.url);
     const proxyPath = url.pathname.replace("/api/proxy/", "");

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import {
   cancelGfenceMyRequest,
+  getGfenceLocalDate,
   getGfenceMyRequests,
   submitGfenceLeaveRequest,
   submitGfenceWfhRequest,
@@ -35,7 +36,7 @@ export function GfenceStaffRequestsCard({
   onStatusChanged,
 }: GfenceStaffRequestsCardProps) {
   const queryClient = useQueryClient();
-  const [todayStr] = useState(() => new Date().toISOString().split("T")[0]);
+  const [todayStr] = useState(() => getGfenceLocalDate());
   const [formMode, setFormMode] = useState<"none" | "leave" | "wfh">("none");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -87,14 +88,18 @@ export function GfenceStaffRequestsCard({
   });
 
   const wfhMut = useMutation({
-    mutationFn: () =>
-      submitGfenceWfhRequest({
+    mutationFn: () => {
+      if (attachGps && !gps) {
+        throw new Error("GPS fix not captured yet. Refresh location or uncheck 'Attach current GPS'.");
+      }
+      return submitGfenceWfhRequest({
         wfhDate,
         type: wfhType,
         wfhLatitude: attachGps && gps ? gps.lat : undefined,
         wfhLongitude: attachGps && gps ? gps.lng : undefined,
         reason: wfhReason.trim() || undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       setFeedback({ kind: "ok", text: `${wfhType === "FIELD_WORK" ? "Field Work" : "WFH"} request submitted.` });
       setWfhReason("");

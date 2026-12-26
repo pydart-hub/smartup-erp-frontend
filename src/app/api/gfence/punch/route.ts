@@ -29,7 +29,10 @@ export async function GET(request: NextRequest) {
     const exchanged = await gfenceExchangeStaffSession({
       email: session.email,
       fullName: session.fullName,
-      branchName: session.defaultCompany || undefined,
+      branchName:
+        session.defaultCompany && session.defaultCompany !== "Smart Up"
+          ? session.defaultCompany
+          : undefined,
     });
     const status = await gfenceFetch("/api/v1/staff/attendance/status", {
       bearerToken: exchanged.accessToken,
@@ -73,15 +76,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid punch action" }, { status: 400 });
   }
   const isPing = body.action === "location-ping";
-  if (!isPing && (typeof body.lat !== "number" || typeof body.lng !== "number")) {
-    return NextResponse.json({ error: "lat and lng are required" }, { status: 400 });
+  if (!isPing && (!Number.isFinite(body.lat) || !Number.isFinite(body.lng))) {
+    return NextResponse.json({ error: "Valid numeric lat and lng are required" }, { status: 400 });
   }
 
   try {
     const exchanged = await gfenceExchangeStaffSession({
       email: session.email,
       fullName: session.fullName,
-      branchName: session.defaultCompany || undefined,
+      branchName:
+        session.defaultCompany && session.defaultCompany !== "Smart Up"
+          ? session.defaultCompany
+          : undefined,
     });
 
     const { action, ...punchPayload } = body;

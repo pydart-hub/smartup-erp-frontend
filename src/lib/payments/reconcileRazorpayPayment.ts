@@ -2,9 +2,13 @@ import { getInvoiceCompany, getSalesOrderCompany } from "@/lib/utils/razorpay";
 import { resolveAccountPaidTo } from "@/lib/utils/accountMapping";
 import { dispatchPaymentReceipt } from "@/lib/services/receiptService";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
+function getFrappeEnv() {
+  return {
+    FRAPPE_URL: process.env.NEXT_PUBLIC_FRAPPE_URL,
+    FRAPPE_API_KEY: process.env.FRAPPE_API_KEY,
+    FRAPPE_API_SECRET: process.env.FRAPPE_API_SECRET,
+  };
+}
 
 interface PaymentEntryLookup {
   name: string;
@@ -39,6 +43,7 @@ interface ReconcileResult {
 export async function reconcileRazorpayPayment(
   input: ReconcileInput,
 ): Promise<ReconcileResult> {
+  const { FRAPPE_URL, FRAPPE_API_KEY, FRAPPE_API_SECRET } = getFrappeEnv();
   const invoiceId = input.invoiceId;
   if (!invoiceId || !input.paymentId || !input.orderId || !input.amount) {
     return {
@@ -181,6 +186,7 @@ async function findPaymentEntryByReference(
   headers: Record<string, string>,
   referenceNo: string,
 ): Promise<PaymentEntryLookup | null> {
+  const { FRAPPE_URL } = getFrappeEnv();
   const filters = encodeURIComponent(JSON.stringify([["reference_no", "=", referenceNo]]));
   const fields = encodeURIComponent(JSON.stringify(["name", "docstatus"]));
   const res = await fetch(
@@ -197,6 +203,7 @@ async function fetchPaymentEntry(
   headers: Record<string, string>,
   name: string,
 ): Promise<PaymentEntryLookup | null> {
+  const { FRAPPE_URL } = getFrappeEnv();
   const res = await fetch(
     `${FRAPPE_URL}/api/resource/Payment Entry/${encodeURIComponent(name)}?fields=["name","docstatus"]`,
     { headers },
@@ -209,6 +216,7 @@ async function fetchInvoiceState(
   headers: Record<string, string>,
   invoiceId: string,
 ): Promise<InvoiceState | null> {
+  const { FRAPPE_URL } = getFrappeEnv();
   const res = await fetch(
     `${FRAPPE_URL}/api/resource/Sales Invoice/${encodeURIComponent(invoiceId)}?fields=["outstanding_amount","status"]`,
     { headers },

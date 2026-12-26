@@ -1,15 +1,12 @@
 import { NextRequest } from "next/server";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY;
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET;
-
 function frappeListUrl(
   doctype: string,
   filters: unknown[][],
   fields: string[],
   opts?: { limit?: number; orderBy?: string },
 ) {
+  const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
   const params = new URLSearchParams({
     filters: JSON.stringify(filters),
     fields: JSON.stringify(fields),
@@ -54,7 +51,7 @@ export async function getParentSessionEmail(request: NextRequest): Promise<strin
 export async function getParentLinkedStudents(request: NextRequest) {
   const email = await getParentSessionEmail(request);
   const headers = {
-    Authorization: `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`,
+    Authorization: `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`,
     "Content-Type": "application/json",
   };
 

@@ -36,13 +36,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden: HR or Director access required" }, { status: 403 });
   }
 
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  const body = (await request.json().catch(() => null)) as {
+    name?: unknown;
+    lat?: unknown;
+    lng?: unknown;
+  } | null;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    typeof body.name !== "string" ||
+    !body.name.trim() ||
+    typeof body.lat !== "number" ||
+    !Number.isFinite(body.lat) ||
+    typeof body.lng !== "number" ||
+    !Number.isFinite(body.lng)
+  ) {
+    return NextResponse.json(
+      { error: "Valid branch name, lat, and lng are required" },
+      { status: 400 },
+    );
   }
 
   try {
-    const data = await gfenceUpsertBranch(body);
+    const data = await gfenceUpsertBranch(body as Parameters<typeof gfenceUpsertBranch>[0]);
     return NextResponse.json({ data }, { status: data.created ? 201 : 200 });
   } catch (err) {
     if (err instanceof GfenceClientError) {

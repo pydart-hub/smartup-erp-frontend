@@ -148,12 +148,17 @@ export function GfenceAdminConsole() {
     }
   }, [branchesLoading, unconfiguredErpBranches, filteredErpBranches, selectedErpBranch, branchesRes?.branches]);
 
+  const hydratedBranchFormKeyRef = useRef("");
   useEffect(() => {
     if (selectedErpBranch && branchesRes?.branches) {
       const erpMatch = filteredErpBranches.find((b) => b.name === selectedErpBranch);
-      loadBranchIntoForm(selectedErpBranch, erpMatch?.abbr, branchesRes.branches);
+      const configuredMatch = findConfiguredMatch(selectedErpBranch, erpMatch?.abbr, branchesRes.branches);
+      const formKey = `${selectedErpBranch}::${configuredMatch?.id ?? "unconfigured"}`;
+      if (hydratedBranchFormKeyRef.current !== formKey) {
+        loadBranchIntoForm(selectedErpBranch, erpMatch?.abbr, branchesRes.branches);
+        hydratedBranchFormKeyRef.current = formKey;
+      }
     }
-    // Only sync when selected branch or remote list updates
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedErpBranch, branchesRes?.branches]);
 
@@ -186,7 +191,6 @@ export function GfenceAdminConsole() {
           email: (e.user_id || e.personal_email || "").trim().toLowerCase(),
           fullName: e.employee_name,
           branchName: e.company || selectedErpBranch || undefined,
-          role: "STAFF" as const,
           isActive: true,
         }))
         .filter((s) => s.email.includes("@")),

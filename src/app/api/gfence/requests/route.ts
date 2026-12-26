@@ -17,10 +17,12 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
+  const rawLimit = sp.get("limit");
+  const parsedLimit = rawLimit ? Number(rawLimit) : NaN;
   try {
     const data = await gfenceListAdminRequests({
       status: sp.get("status") || undefined,
-      limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
+      limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined,
     });
     return NextResponse.json({ data });
   } catch (err) {

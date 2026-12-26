@@ -3,14 +3,16 @@ import { sendTemplate, normalisePhone } from "@/lib/utils/whatsapp";
 import { generatePdfUrl } from "@/app/api/payments/invoice-pdf/[id]/route";
 import { buildPaymentDoneWithPdf, buildPaymentReceipt } from "@/lib/utils/whatsappTemplates";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL;
-const API_KEY = process.env.FRAPPE_API_KEY;
-const API_SECRET = process.env.FRAPPE_API_SECRET;
+function getFrappeUrl() {
+  return process.env.NEXT_PUBLIC_FRAPPE_URL;
+}
 
-const adminHeaders = {
-  "Content-Type": "application/json",
-  Authorization: `token ${API_KEY}:${API_SECRET}`,
-};
+function getAdminHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `token ${process.env.FRAPPE_API_KEY}:${process.env.FRAPPE_API_SECRET}`,
+  };
+}
 
 export interface InvoiceItem {
   item_name?: string;
@@ -87,7 +89,7 @@ export interface DispatchReceiptResult {
 
 async function safeFetchDoc(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(url, { headers: adminHeaders, cache: "no-store" });
+    const res = await fetch(url, { headers: getAdminHeaders(), cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()).data ?? null;
   } catch (err) {
@@ -98,7 +100,7 @@ async function safeFetchDoc(url: string): Promise<Record<string, unknown> | null
 
 async function safeFetchList(url: string): Promise<Record<string, unknown>[]> {
   try {
-    const res = await fetch(url, { headers: adminHeaders, cache: "no-store" });
+    const res = await fetch(url, { headers: getAdminHeaders(), cache: "no-store" });
     if (!res.ok) return [];
     return (await res.json()).data ?? [];
   } catch {
@@ -115,7 +117,7 @@ async function resolveContactFromStudent(
   studentId: string,
 ): Promise<{ email?: string; name?: string; phone?: string }> {
   const student = await safeFetchDoc(
-    `${FRAPPE_URL}/api/resource/Student/${encodeURIComponent(studentId)}`,
+    `${getFrappeUrl()}/api/resource/Student/${encodeURIComponent(studentId)}`,
   );
   if (!student) return {};
 
@@ -128,7 +130,7 @@ async function resolveContactFromStudent(
   const guardianLink = guardians?.[0]?.guardian;
   if (guardianLink) {
     const guardian = await safeFetchDoc(
-      `${FRAPPE_URL}/api/resource/Guardian/${encodeURIComponent(guardianLink)}`,
+      `${getFrappeUrl()}/api/resource/Guardian/${encodeURIComponent(guardianLink)}`,
     );
     if (guardian) {
       email = (guardian.email_address as string) || undefined;
@@ -166,7 +168,7 @@ export async function resolveReceiptContext(
 
   if (explicitPaymentEntryName) {
     peDoc = await safeFetchDoc(
-      `${FRAPPE_URL}/api/resource/Payment Entry/${encodeURIComponent(explicitPaymentEntryName)}`,
+      `${getFrappeUrl()}/api/resource/Payment Entry/${encodeURIComponent(explicitPaymentEntryName)}`,
     );
   }
 
@@ -180,7 +182,7 @@ export async function resolveReceiptContext(
 
   if (invoiceId) {
     inv = (await safeFetchDoc(
-      `${FRAPPE_URL}/api/resource/Sales Invoice/${encodeURIComponent(invoiceId)}`,
+      `${getFrappeUrl()}/api/resource/Sales Invoice/${encodeURIComponent(invoiceId)}`,
     )) as InvoiceDoc | null;
     if (inv) {
       inv.name = invoiceId;
@@ -212,7 +214,7 @@ export async function resolveReceiptContext(
     if ((!resolvedEmail || !resolvedPhone) && inv?.items?.[0]?.sales_order) {
       const soName = inv.items[0].sales_order;
       const so = await safeFetchDoc(
-        `${FRAPPE_URL}/api/resource/Sales Order/${encodeURIComponent(soName)}`,
+        `${getFrappeUrl()}/api/resource/Sales Order/${encodeURIComponent(soName)}`,
       );
       if (so?.student) {
         const g = await resolveContactFromStudent(so.student as string);
@@ -231,7 +233,7 @@ export async function resolveReceiptContext(
         limit_page_length: "1",
       });
       const students = await safeFetchList(
-        `${FRAPPE_URL}/api/resource/Student?${params}`,
+        `${getFrappeUrl()}/api/resource/Student?${params}`,
       );
       if (students[0]?.name) {
         const g = await resolveContactFromStudent(students[0].name as string);
@@ -267,7 +269,7 @@ export async function resolveReceiptContext(
         limit_page_length: "1",
       });
       const entries = await safeFetchList(
-        `${FRAPPE_URL}/api/resource/Payment Entry?${peParams}`,
+        `${getFrappeUrl()}/api/resource/Payment Entry?${peParams}`,
       );
       if (entries[0]) paymentEntry = entries[0] as unknown as PaymentEntryRef;
     } catch {
@@ -300,7 +302,7 @@ export async function resolveReceiptContext(
         limit_page_length: "100",
       });
       const allInvoices = await safeFetchList(
-        `${FRAPPE_URL}/api/resource/Sales Invoice?${siParams}`,
+        `${getFrappeUrl()}/api/resource/Sales Invoice?${siParams}`,
       );
       if (allInvoices.length > 0) {
         totalCourseFee = allInvoices.reduce(

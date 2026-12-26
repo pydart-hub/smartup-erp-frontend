@@ -123,8 +123,9 @@ export function Sidebar({ navItems = BRANCH_MANAGER_NAV }: SidebarProps) {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Fetch dynamic branches for Academic Performance (Director role)
-  const isDirectorView = pathname.startsWith("/dashboard/director");
+  // Fetch dynamic branches for Academic Performance (Director role, not needed on geofence setup)
+  const isDirectorView =
+    pathname.startsWith("/dashboard/director") && !pathname.startsWith("/dashboard/director/geofence");
   const { data: directorBranchesData } = useQuery<{
     branches: Array<{ branch: string; batchCount: number; classes: string[] }>;
   }>({
@@ -255,7 +256,7 @@ export function Sidebar({ navItems = BRANCH_MANAGER_NAV }: SidebarProps) {
   );
 
   // White-label attribution is shown at the bottom of the sidebar only on G-Fence integrated pages
-  const isGfencePage = /^\/dashboard\/[^/]+\/(geofence|punch)(\/|$)/.test(pathname);
+  const isGfencePage = /^\/dashboard\/.*\/(geofence|punch)(\/|$)/.test(pathname);
 
   // Logo link: first nav item's href (works for any role)
   const homeHref = navItems[0]?.href ?? "/dashboard/branch-manager";

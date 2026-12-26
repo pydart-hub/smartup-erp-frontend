@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const FRAPPE_URL = process.env.NEXT_PUBLIC_FRAPPE_URL || "https://smartup.m.frappe.cloud";
-const FRAPPE_API_KEY = process.env.FRAPPE_API_KEY || "03330270e330d49";
-const FRAPPE_API_SECRET = process.env.FRAPPE_API_SECRET || "9c2261ae11ac2d2";
+function getFrappeConfig() {
+  const frappeUrl = (process.env.NEXT_PUBLIC_FRAPPE_URL || "https://smartup.m.frappe.cloud").trim();
+  const apiKey = (process.env.FRAPPE_API_KEY || "").trim();
+  const apiSecret = (process.env.FRAPPE_API_SECRET || "").trim();
+  if (!apiKey || !apiSecret) {
+    throw new Error("FRAPPE_API_KEY and FRAPPE_API_SECRET must be configured.");
+  }
+  return {
+    frappeUrl,
+    adminAuth: `token ${apiKey}:${apiSecret}`,
+  };
+}
 
 // ── Auth helper ──
 
@@ -33,8 +42,6 @@ function isDirectorRole(roles: string[]): boolean {
 
 // ── Frappe helpers ──
 
-const adminAuth = `token ${FRAPPE_API_KEY}:${FRAPPE_API_SECRET}`;
-
 async function frappeGet(
   doctype: string,
   fields: string[],
@@ -42,6 +49,7 @@ async function frappeGet(
   orderBy?: string,
   limitPageLength = 0,
 ): Promise<Record<string, unknown>[]> {
+  const { frappeUrl, adminAuth } = getFrappeConfig();
   const pageSize = 500;
   const maxRecords = limitPageLength > 0 ? limitPageLength : 50000;
   let allData: Record<string, unknown>[] = [];
@@ -58,7 +66,7 @@ async function frappeGet(
     });
 
     const res = await fetch(
-      `${FRAPPE_URL}/api/resource/${encodeURIComponent(doctype)}?${params}`,
+      `${frappeUrl}/api/resource/${encodeURIComponent(doctype)}?${params}`,
       { headers: { Authorization: adminAuth, Accept: "application/json" }, cache: "no-store" },
     );
     if (!res.ok) {

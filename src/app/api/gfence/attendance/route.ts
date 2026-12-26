@@ -19,6 +19,8 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const isAdmin = isGfenceAdminRole(session.roles);
   const requestedEmail = sp.get("email")?.trim().toLowerCase();
+  const rawLimit = sp.get("limit");
+  const parsedLimit = rawLimit ? Number(rawLimit) : NaN;
 
   try {
     const data = await gfenceGetAttendance({
@@ -26,7 +28,7 @@ export async function GET(request: NextRequest) {
       to: sp.get("to") || undefined,
       branchCode: isAdmin ? sp.get("branchCode") || undefined : undefined,
       email: isAdmin ? requestedEmail : session.email,
-      limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
+      limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined,
     });
     return NextResponse.json({ data });
   } catch (err) {

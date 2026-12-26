@@ -43,6 +43,7 @@ import { useLiveAttendanceCounts } from "@/hooks/useLiveAttendanceCounts";
 import { useAuth } from "@/lib/hooks/useAuth";
 import {
   getGfenceAttendance,
+  getGfenceLocalDate,
   getGfencePunchStatus,
   sendGfenceLocationPing,
   submitGfencePunch,
@@ -153,6 +154,7 @@ interface StaffStatusPayload {
   overtimeMinutesSoFar?: number;
   autoPunchOutInSeconds?: number | null;
   openSessionPunchInAt?: string | null;
+  overtimeEligibleSince?: string | null;
   activeBreakStartedAt?: string | null;
   locationPingMs?: number;
   hasRepunch?: boolean;
@@ -185,7 +187,7 @@ export function StaffPunchView() {
   const { user, defaultCompany } = useAuth();
   const queryClient = useQueryClient();
 
-  const [today] = useState(() => new Date().toISOString().split("T")[0]);
+  const [today] = useState(() => getGfenceLocalDate());
   const [gps, setGps] = useState<GpsFix | null>(null);
   const gpsRef = useRef<GpsFix | null>(null);
   gpsRef.current = gps;
@@ -282,7 +284,7 @@ export function StaffPunchView() {
 
   const punchToleranceMeters = status?.rules?.punchToleranceMeters ?? DEFAULT_PUNCH_TOLERANCE_METERS;
   const maxGpsAccuracyMeters = status?.rules?.maxGpsAccuracyMeters ?? 250;
-  const effectiveToleranceMeters = Math.max(punchToleranceMeters, gps?.accuracyMeters ?? 0);
+  const effectiveToleranceMeters = punchToleranceMeters;
   const isWfhToday = Boolean(status?.todayIsWfh || status?.today?.isWfh);
 
   // Evaluate distances across all allowed branches when punching in; lock to active shift branch while on duty
@@ -579,6 +581,13 @@ export function StaffPunchView() {
       setFeedback({ kind: "err", text: "Waiting for GPS fix. Tap refresh and allow location." });
       return;
     }
+    if (gpsTooWeak) {
+      setFeedback({
+        kind: "warn",
+        text: `GPS signal is too weak (±${gps.accuracyMeters}m > ±${maxGpsAccuracyMeters}m limit). Move near a window and tap refresh.`,
+      });
+      return;
+    }
     if (status?.punchInBlockedByLeave) {
       setFeedback({
         kind: "warn",
@@ -873,6 +882,7 @@ export function StaffPunchView() {
                   onClick={handlePrimaryPunchIn}
                   disabled={
                     !gps ||
+                    gpsTooWeak ||
                     punchMutation.isPending ||
                     Boolean(statusError) ||
                     Boolean(status?.punchInBlockedByLeave) ||

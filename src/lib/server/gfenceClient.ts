@@ -79,8 +79,9 @@ export function isGfenceAdminRole(roles: string[]): boolean {
 }
 
 export function canUseStaffPunch(roles: string[]): boolean {
-  if (roles.length === 0) return true;
-  return roles.some((r) => r !== "Parent");
+  if (roles.length === 0) return false;
+  if (roles.includes("Parent")) return false;
+  return roles.some((r) => r !== "All" && r !== "Guest");
 }
 
 export async function isFrappeCheckinSyncEnabled(): Promise<boolean> {
