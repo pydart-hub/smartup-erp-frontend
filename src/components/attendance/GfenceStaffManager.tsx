@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   Building2,
+  AlertTriangle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -73,6 +74,9 @@ export function GfenceStaffManager({
   const [editingCredsUserId, setEditingCredsUserId] = useState<string | null>(null);
   const [credsPassword, setCredsPassword] = useState("");
   const [credsPin, setCredsPin] = useState("");
+  const [credsError, setCredsError] = useState<string | null>(null);
+  const [tableFeedback, setTableFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [savedCredsIds, setSavedCredsIds] = useState<Record<string, boolean>>({});
   const addFormRef = useRef<HTMLDivElement>(null);
 
   const unconfiguredErpBranches = useMemo(() => {
@@ -321,26 +325,51 @@ export function GfenceStaffManager({
       password?: string;
       pin?: string;
     }) => {
-      if (payload.password && payload.password.length < 6) {
+      const cleanPassword = payload.password?.trim();
+      const cleanPin = payload.pin?.trim();
+      if (cleanPassword && cleanPassword.length < 6) {
         throw new Error("App password must be at least 6 characters.");
       }
-      if (payload.pin && !/^\d{6}$/.test(payload.pin)) {
+      if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
         throw new Error("PIN must be exactly 6 digits.");
       }
-      return updateGfenceStaffAssignment(payload);
-    },
-    onSuccess: (res) => {
-      onFeedback({
-        kind: "ok",
-        text: `Updated ${res.staff.fullName} (${res.staff.branch?.name || "Unassigned"}).`,
+      return updateGfenceStaffAssignment({
+        ...payload,
+        password: cleanPassword || undefined,
+        pin: cleanPin || undefined,
       });
+    },
+    onSuccess: (res, vars) => {
+      const updatedPw = Boolean(vars.password?.trim());
+      const updatedPin = Boolean(vars.pin?.trim());
+      const okText =
+        updatedPw && updatedPin
+          ? `Saved login password & 6-digit PIN for ${res.staff.fullName} (${res.staff.email}).`
+          : updatedPw
+            ? `Saved mobile login password for ${res.staff.fullName} (${res.staff.email}).`
+            : updatedPin
+              ? `Saved 6-digit Punch PIN for ${res.staff.fullName}.`
+              : `Updated ${res.staff.fullName} (${res.staff.branch?.name || "Unassigned"}).`;
+      onFeedback({ kind: "ok", text: okText });
+      setTableFeedback({ kind: "ok", text: okText });
+      if (updatedPw || updatedPin) {
+        setSavedCredsIds((prev) => ({ ...prev, [res.staff.id]: true }));
+      }
       setEditingVisitingUserId(null);
       setEditingCredsUserId(null);
       setCredsPassword("");
       setCredsPin("");
+      setCredsError(null);
       queryClient.invalidateQueries({ queryKey: ["gfence-staff-directory"] });
     },
-    onError: (err) => onFeedback({ kind: "err", text: (err as Error).message }),
+    onError: (err, vars) => {
+      const msg = (err as Error).message;
+      onFeedback({ kind: "err", text: msg });
+      setTableFeedback({ kind: "err", text: msg });
+      if (vars.password !== undefined || vars.pin !== undefined) {
+        setCredsError(msg);
+      }
+    },
   });
 
   const q = searchQuery.trim().toLowerCase();
@@ -703,6 +732,23 @@ export function GfenceStaffManager({
         </CardHeader>
 
         <CardContent className="space-y-5">
+          {tableFeedback && (
+            <div
+              className={`rounded-[10px] px-3.5 py-2.5 text-xs flex items-center gap-2 border ${
+                tableFeedback.kind === "ok"
+                  ? "bg-success/10 text-success border-success/20"
+                  : "bg-error/10 text-error border-error/20"
+              }`}
+            >
+              {tableFeedback.kind === "ok" ? (
+                <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+              )}
+              <span>{tableFeedback.text}</span>
+            </div>
+          )}
+
           {/* Active Branch Summary Strip */}
           {currentTab && (
             <div className="rounded-[10px] border border-border-light bg-app-bg p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -884,15 +930,22 @@ export function GfenceStaffManager({
                                   Geofence Tap
                                 </Badge>
                               )}
+                              {savedCredsIds[s.id] && (
+                                <Badge variant="success" className="text-[10px]">
+                                  Login Saved
+                                </Badge>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (isEditingCreds) {
                                     setEditingCredsUserId(null);
+                                    setCredsError(null);
                                   } else {
                                     setEditingCredsUserId(s.id);
                                     setCredsPassword("");
                                     setCredsPin("");
+                                    setCredsError(null);
                                   }
                                 }}
                                 className="inline-flex items-center rounded-[6px] border border-border-light bg-app-bg px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/40"
@@ -1007,7 +1060,7 @@ export function GfenceStaffManager({
 
                         {isEditingCreds && (
                           <tr className="border-b border-border-light bg-app-bg/70">
-                            <td colSpan={7} className="p-3">
+                            <td colSpan={7} className="p-3 space-y-2.5">
                               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                                 <div className="grid gap-2.5 sm:grid-cols-2 flex-1 max-w-xl">
                                   <div>
@@ -1017,7 +1070,10 @@ export function GfenceStaffManager({
                                     <Input
                                       type="text"
                                       value={credsPassword}
-                                      onChange={(e) => setCredsPassword(e.target.value)}
+                                      onChange={(e) => {
+                                        setCredsPassword(e.target.value);
+                                        setCredsError(null);
+                                      }}
                                       placeholder="e.g. SmartUp@2026"
                                     />
                                   </div>
@@ -1029,8 +1085,11 @@ export function GfenceStaffManager({
                                       type="text"
                                       maxLength={6}
                                       value={credsPin}
-                                      onChange={(e) => setCredsPin(e.target.value)}
-                                      placeholder="e.g. 123456"
+                                      onChange={(e) => {
+                                        setCredsPin(e.target.value);
+                                        setCredsError(null);
+                                      }}
+                                      placeholder="Leave blank if not needed"
                                     />
                                   </div>
                                 </div>
@@ -1039,7 +1098,10 @@ export function GfenceStaffManager({
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    onClick={() => setEditingCredsUserId(null)}
+                                    onClick={() => {
+                                      setEditingCredsUserId(null);
+                                      setCredsError(null);
+                                    }}
                                   >
                                     Cancel
                                   </Button>
@@ -1050,18 +1112,25 @@ export function GfenceStaffManager({
                                       updateAssignmentMut.isPending ||
                                       (!credsPassword.trim() && !credsPin.trim())
                                     }
-                                    onClick={() =>
+                                    onClick={() => {
+                                      setCredsError(null);
                                       updateAssignmentMut.mutate({
                                         userId: s.id,
                                         password: credsPassword.trim() || undefined,
                                         pin: credsPin.trim() || undefined,
-                                      })
-                                    }
+                                      });
+                                    }}
                                   >
-                                    Save Login / PIN
+                                    {updateAssignmentMut.isPending ? "Saving..." : "Save Login / PIN"}
                                   </Button>
                                 </div>
                               </div>
+                              {credsError && (
+                                <p className="text-xs text-error flex items-center gap-1.5">
+                                  <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+                                  <span>{credsError}</span>
+                                </p>
+                              )}
                             </td>
                           </tr>
                         )}
